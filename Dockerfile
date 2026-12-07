@@ -19,7 +19,7 @@ RUN npx vp build
 # The static docker-compose v5 binary that deploys stacks (docs/architecture.md, Stacks).
 # govulncheck can't see this copied binary: nightly.yaml runs scripts/compose-check.sh,
 # which fails on a newer compose-bin release or an advisory against this one.
-FROM docker/compose-bin:v5.8.0@sha256:c9f99a4efa43ca83e5acc056da938c38504010c10a2dd804569032be5d3b0dd5 AS compose
+FROM docker/compose-bin:v5.8.1@sha256:37ba7d58d1177e10aa5a1bd0053aab6b8c4e09f20f24f5f27b5684bd430164cb AS compose
 
 FROM golang:1.27.4@sha256:205c7636d74e0ffbe3d007162df7d74f859f5a8c8322dfb9f907977686c126cf AS gobase
 
