@@ -95,7 +95,7 @@ defineExpose({ validate });
       <CodeEditor id="stack-env" v-model="env" language="env" size="short" :disabled="disabled" />
     </div>
     <Teleport to="body">
-      <SettingsDialog v-if="envForm" title=".env editor" wide @close="envForm = false">
+      <SettingsDialog v-if="envForm" title=".env editor" wide persistent @close="envForm = false">
         <EnvFormEditor
           :env="env"
           :load-example="loadEnvExample"

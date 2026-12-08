@@ -4,7 +4,9 @@ import { onMounted, ref } from 'vue';
 // SettingsDialog is a modal with a title and the settings in its slot; it closes on the
 // close button, Escape or a click on the backdrop.
 // wide is for forms that need the room (the .env editor).
-defineProps<{ title: string; wide?: boolean }>();
+// persistent is for dialogs with input a misclick shouldn't lose: Escape and backdrop
+// clicks do nothing, and only the close button or the slot's own controls close it.
+const props = defineProps<{ title: string; wide?: boolean; persistent?: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 
 const dialog = ref<HTMLDialogElement | null>(null);
@@ -12,7 +14,17 @@ const dialog = ref<HTMLDialogElement | null>(null);
 onMounted(() => dialog.value?.showModal?.());
 
 function onClick(e: MouseEvent) {
-  if (e.target === dialog.value) emit('close');
+  if (!props.persistent && e.target === dialog.value) emit('close');
+}
+
+// Escape: preventing the keydown stops the browser's close request; cancel is the
+// fallback for close requests that don't come from a key.
+function onKeydown(e: KeyboardEvent) {
+  if (props.persistent && e.key === 'Escape') e.preventDefault();
+}
+
+function onCancel(e: Event) {
+  if (props.persistent) e.preventDefault();
 }
 </script>
 
@@ -23,6 +35,8 @@ function onClick(e: MouseEvent) {
     :class="{ wide }"
     :aria-label="title"
     @close="emit('close')"
+    @cancel="onCancel"
+    @keydown="onKeydown"
     @click="onClick"
   >
     <div class="body">
