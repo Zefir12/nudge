@@ -56,7 +56,7 @@ const summary = computed(() => {
       Add environment
     </button>
   </div>
-  <SettingsDialog v-if="adding" title="Add environment" @close="adding = false">
+  <SettingsDialog v-if="adding" title="Add environment" persistent @close="adding = false">
     <AddEnvironment @created="reload" @done="adding = false" />
   </SettingsDialog>
   <LoadState
