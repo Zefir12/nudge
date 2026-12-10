@@ -148,6 +148,7 @@ Cross-origin writes are refused with `403`: a `POST`/`PUT`/`PATCH`/`DELETE` must
 | GET | `/api/v1/deployments/{name}/icon` | session (`view`) | the deployment's icon, `404` if none is set; see Icons |
 | PUT | `/api/v1/deployments/{name}/icon` | session (`edit`) | set the deployment's icon: the file's bytes as the body → `{"icon": hash}`; see Icons |
 | DELETE | `/api/v1/deployments/{name}/icon` | session (`edit`) | remove the deployment's icon |
+| GET | `/api/v1/deployments/{name}/stack-icon` | session (`view`) | the icon of the deployment's stack, `404` if none is set; see Icons |
 
 "session" means a session cookie or an API token.
 
@@ -980,7 +981,9 @@ is in the audit log with the stack's name as its target.
 
 Stacks and deployments can have an icon; without one the UI shows a default for the kind.
 Stack and deployment answers (lists included) carry `icon`, the icon's hash, or `""` if
-none is set; the UI loads `.../icon?v=<hash>`, so a new icon is a new URL.
+none is set; the UI loads `.../icon?v=<hash>`, so a new icon is a new URL. A deployment
+also carries `stack_icon`, its stack's icon hash, served by `.../stack-icon` to anyone who
+may view the deployment (the stack's own route is for admins).
 
 - `PUT .../icon` takes the file's raw bytes as the body, at most 256 KiB (`413` above).
   What it is comes from the bytes, not the `Content-Type`: a PNG (at most 2048×2048

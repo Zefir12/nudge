@@ -132,4 +132,32 @@ func TestDeploymentIcon(t *testing.T) {
 			t.Errorf("GET %s = %s, want the icon hash", path, rec.Body)
 		}
 	}
+
+	// Members see the stack's icon through the deployment; the stack's own route is for admins.
+	stackIcon := fmt.Sprintf("/api/v1/environments/%d/stacks/web/icon", st.ids["local"])
+	if rec := do(t, st.h, request{method: "GET", path: "/api/v1/deployments/shop/stack-icon", cookie: bob}); rec.Code != http.StatusNotFound {
+		t.Fatalf("stack icon before set = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(t, st.h, request{method: "PUT", path: stackIcon, cookie: st.cookie, body: testSVG}); rec.Code != http.StatusOK {
+		t.Fatalf("set stack icon = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(t, st.h, request{method: "GET", path: stackIcon, cookie: bob}); rec.Code != http.StatusForbidden {
+		t.Fatalf("stack icon route for a user = %d, want 403", rec.Code)
+	}
+	for _, tt := range []struct {
+		name   string
+		cookie *http.Cookie
+		code   int
+	}{
+		{name: "viewer", cookie: bob, code: 200},
+		{name: "outsider", cookie: dave, code: 404},
+	} {
+		if rec := do(t, st.h, request{method: "GET", path: "/api/v1/deployments/shop/stack-icon", cookie: tt.cookie}); rec.Code != tt.code {
+			t.Errorf("%s: stack-icon = %d, want %d", tt.name, rec.Code, tt.code)
+		}
+	}
+	rec := do(t, st.h, request{method: "GET", path: "/api/v1/deployments", cookie: bob})
+	if strings.Contains(rec.Body.String(), `"stack_icon":""`) || !strings.Contains(rec.Body.String(), `"stack_icon":"`) {
+		t.Errorf("list = %s, want the stack's icon hash", rec.Body)
+	}
 }

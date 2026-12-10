@@ -1659,6 +1659,8 @@ export interface Deployment {
   can: DeploymentAction[];
   // icon is the hash of the deployment's icon, '' if none is set (deploymentIconUrl).
   icon: string;
+  // stack_icon is the hash of its stack's icon, '' if none is set (deploymentStackIconUrl).
+  stack_icon: string;
 }
 
 export interface DeploymentInput {
@@ -1718,6 +1720,11 @@ const depPath = (name: string, rest = '') => `/deployments/${enc(name)}${rest}`;
 // icon a new URL.
 export const deploymentIconUrl = (name: string, hash: string) =>
   `/api/v1${depPath(name, '/icon')}?v=${enc(hash)}`;
+
+// deploymentStackIconUrl is the URL of a deployment's stack's icon, which its members may
+// see though the stack itself is for admins.
+export const deploymentStackIconUrl = (name: string, hash: string) =>
+  `/api/v1${depPath(name, '/stack-icon')}?v=${enc(hash)}`;
 
 // setDeploymentIcon uploads a PNG or SVG as a deployment's icon and returns its hash.
 export const setDeploymentIcon = (name: string, file: Blob) =>

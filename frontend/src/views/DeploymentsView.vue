@@ -9,6 +9,7 @@ import {
   type Deployment,
   type StackSummary,
   deploymentIconUrl,
+  deploymentStackIconUrl,
 } from '../api/client';
 import EntityIcon from '../components/EntityIcon.vue';
 import FoldCard from '../components/FoldCard.vue';
@@ -156,9 +157,14 @@ onMounted(() => {
             </td>
             <td>{{ envName(d.environment) }}</td>
             <td>
-              <RouterLink :to="{ name: 'stack', params: { env: String(d.environment), id: d.stack } }">{{
-                d.stack
-              }}</RouterLink>
+              <RouterLink
+                class="named"
+                :to="{ name: 'stack', params: { env: String(d.environment), id: d.stack } }"
+                ><EntityIcon
+                  kind="stack"
+                  :src="d.stack_icon ? deploymentStackIconUrl(d.name, d.stack_icon) : ''"
+                />{{ d.stack }}</RouterLink
+              >
             </td>
             <td>{{ d.role || 'admin' }}</td>
             <td class="wide-only">{{ d.description }}</td>

@@ -33,6 +33,9 @@ type deploymentJSON struct {
 	Can []string `json:"can"`
 	// Icon is the hash of the deployment's icon, "" if none is set (icons.go).
 	Icon string `json:"icon"`
+	// StackIcon is the hash of its stack's icon, "" if none is set; members get it from
+	// the deployment's stack-icon route, as stacks are for admins.
+	StackIcon string `json:"stack_icon"`
 }
 
 var deploymentActions = []deployments.Action{
@@ -188,15 +191,13 @@ func (s *server) listDeployments(w http.ResponseWriter, r *http.Request) {
 		s.deploymentError(w, "list deployments", err)
 		return
 	}
-	iconHashes, err := s.deploymentIconHashes(r.Context())
-	if err != nil {
-		s.internalError(w, "list deployment icons", err)
-		return
-	}
 	out := make([]deploymentJSON, len(list))
 	for i, d := range list {
 		out[i] = toDeploymentJSON(d, actor.Admin)
-		out[i].Icon = iconHashes[d.ID]
+	}
+	if err := s.addDeploymentIcons(r.Context(), list, out); err != nil {
+		s.internalError(w, "list deployment icons", err)
+		return
 	}
 	s.writeJSON(w, http.StatusOK, out)
 }
@@ -256,14 +257,12 @@ func (s *server) getDeployment(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	resp := toDeploymentJSON(d, s.deploymentActor(r).Admin)
-	iconHashes, err := s.deploymentIconHashes(r.Context())
-	if err != nil {
-		s.internalError(w, "get deployment icon", err)
+	resp := []deploymentJSON{toDeploymentJSON(d, s.deploymentActor(r).Admin)}
+	if err := s.addDeploymentIcons(r.Context(), []deployments.Deployment{d}, resp); err != nil {
+		s.internalError(w, "get deployment icons", err)
 		return
 	}
-	resp.Icon = iconHashes[d.ID]
-	s.writeJSON(w, http.StatusOK, resp)
+	s.writeJSON(w, http.StatusOK, resp[0])
 }
 
 type changeDeploymentRequest struct {
@@ -292,14 +291,12 @@ func (s *server) changeDeployment(w http.ResponseWriter, r *http.Request) {
 		s.deploymentError(w, "change deployment", err)
 		return
 	}
-	resp := toDeploymentJSON(d, actor.Admin)
-	iconHashes, err := s.deploymentIconHashes(r.Context())
-	if err != nil {
-		s.internalError(w, "get deployment icon", err)
+	resp := []deploymentJSON{toDeploymentJSON(d, actor.Admin)}
+	if err := s.addDeploymentIcons(r.Context(), []deployments.Deployment{d}, resp); err != nil {
+		s.internalError(w, "get deployment icons", err)
 		return
 	}
-	resp.Icon = iconHashes[d.ID]
-	s.writeJSON(w, http.StatusOK, resp)
+	s.writeJSON(w, http.StatusOK, resp[0])
 }
 
 func (s *server) deleteDeployment(w http.ResponseWriter, r *http.Request) {

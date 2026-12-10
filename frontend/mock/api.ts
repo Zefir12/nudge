@@ -717,11 +717,7 @@ const routes: Route[] = [
       },
     ],
   ],
-  [
-    'GET',
-    /^\/deployments$/,
-    () => deployments.map((d) => ({ ...d, icon: iconHash(`deployment:${d.name}`) })),
-  ],
+  ['GET', /^\/deployments$/, () => deployments.map(withIcons)],
   [
     'GET',
     /^\/deployments\/([^/]+)$/,
@@ -730,7 +726,7 @@ const routes: Route[] = [
         deployments.find((d) => d.name === m[1]),
         'deployment',
       );
-      return { ...d, icon: iconHash(`deployment:${d.name}`) };
+      return withIcons(d);
     },
   ],
   ['GET', /^\/deployments\/([^/]+)\/deploys$/, () => runs],
@@ -1065,13 +1061,20 @@ function send(res: ServerResponse, status: number, body?: unknown) {
 // trusts the upload's Content-Type; the server checks the bytes.
 const icons = new Map<string, { type: string; data: Buffer; hash: string }>();
 const iconHash = (key: string) => icons.get(key)?.hash ?? '';
-const iconRe = new RegExp(`^(?:${envRe}/stacks/([^/]+)|/deployments/([^/]+))/icon$`);
+const iconRe = new RegExp(`^(?:${envRe}/stacks/([^/]+)|/deployments/([^/]+))/(icon|stack-icon)$`);
+const withIcons = <D extends { name: string; environment: number; stack: string }>(d: D) => ({
+  ...d,
+  icon: iconHash(`deployment:${d.name}`),
+  stack_icon: iconHash(`stack:${d.environment}:${d.stack}`),
+});
 
 async function serveIcon(req: IncomingMessage, res: ServerResponse, m: RegExpMatchArray) {
   const env = m[1] ? envOf(decodeURIComponent(m[1])) : undefined;
-  const key = m[3]
+  const dep = m[3] ? deployments.find((d) => d.name === decodeURIComponent(m[3]!)) : undefined;
+  let key = m[3]
     ? `deployment:${decodeURIComponent(m[3])}`
     : `stack:${env?.id}:${decodeURIComponent(m[2] ?? '')}`;
+  if (m[4] === 'stack-icon') key = `stack:${dep?.environment}:${dep?.stack}`;
   if (req.method === 'PUT') {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);

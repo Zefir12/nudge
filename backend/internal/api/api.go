@@ -219,6 +219,7 @@ var userRoutes = map[string]bool{
 	"GET /api/v1/deployments/{name}/icon":              true,
 	"PUT /api/v1/deployments/{name}/icon":              true,
 	"DELETE /api/v1/deployments/{name}/icon":           true,
+	"GET /api/v1/deployments/{name}/stack-icon":        true,
 	// The environments an admin gave them, and in those only the containers, volumes and
 	// networks they own (scope): someone else's are 404. Creating and recreating containers
 	// with the admin spec, images, stacks and prunes stay with admins.
@@ -412,6 +413,7 @@ var routes = []route{
 	{"GET /api/v1/deployments/{name}/icon", (*server).getDeploymentIcon},
 	{"PUT /api/v1/deployments/{name}/icon", (*server).setDeploymentIcon},
 	{"DELETE /api/v1/deployments/{name}/icon", (*server).removeDeploymentIcon},
+	{"GET /api/v1/deployments/{name}/stack-icon", (*server).getDeploymentStackIcon},
 	{"/api/", (*server).notFound},
 }
 
