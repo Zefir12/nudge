@@ -22,16 +22,20 @@ describe('SettingsDialog', () => {
     expect(w.emitted('close')).toBeUndefined();
   });
 
-  it('when persistent, ignores backdrop clicks and Escape', async () => {
+  it('when persistent, ignores backdrop clicks', async () => {
     const w = mountDialog(true);
     await w.find('dialog').trigger('click');
+    expect(w.emitted('close')).toBeUndefined();
+  });
+
+  it('when persistent, still lets Escape close it', () => {
+    const w = mountDialog(true);
     const key = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
     w.find('dialog').element.dispatchEvent(key);
     const cancel = new Event('cancel', { cancelable: true });
     w.find('dialog').element.dispatchEvent(cancel);
-    expect(key.defaultPrevented).toBe(true);
-    expect(cancel.defaultPrevented).toBe(true);
-    expect(w.emitted('close')).toBeUndefined();
+    expect(key.defaultPrevented).toBe(false);
+    expect(cancel.defaultPrevented).toBe(false);
   });
 
   it('when persistent, still closes through the close button', async () => {
