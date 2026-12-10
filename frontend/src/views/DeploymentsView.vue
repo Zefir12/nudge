@@ -8,7 +8,9 @@ import {
   listStacks,
   type Deployment,
   type StackSummary,
+  deploymentIconUrl,
 } from '../api/client';
+import EntityIcon from '../components/EntityIcon.vue';
 import FoldCard from '../components/FoldCard.vue';
 import MyAllowances from '../components/MyAllowances.vue';
 import { environments, loadEnvironments } from '../environments';
@@ -146,7 +148,11 @@ onMounted(() => {
         <tbody>
           <tr v-for="d in deployments" :key="d.name">
             <td>
-              <RouterLink :to="{ name: 'deployment', params: { name: d.name } }">{{ d.name }}</RouterLink>
+              <RouterLink class="named" :to="{ name: 'deployment', params: { name: d.name } }"
+                ><EntityIcon kind="deployment" :src="d.icon ? deploymentIconUrl(d.name, d.icon) : ''" />{{
+                  d.name
+                }}</RouterLink
+              >
             </td>
             <td>{{ envName(d.environment) }}</td>
             <td>
@@ -166,6 +172,12 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.named {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
 .card + .card {
   margin-top: 1rem;
 }

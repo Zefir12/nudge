@@ -23,6 +23,7 @@ import (
 	"git.zefirlabs.net/zefir/nudge/backend/internal/events"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/gitstacks"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/hostdisk"
+	"git.zefirlabs.net/zefir/nudge/backend/internal/icons"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/metrics"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/notify"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/oidcproviders"
@@ -67,6 +68,8 @@ type Options struct {
 	DeployHooks *deployhooks.Service
 	// Deployments are the deployments; nil means they aren't available.
 	Deployments *deployments.Service
+	// Icons are the icons set on stacks and deployments; nil means none can be set.
+	Icons *icons.Service
 	// Usage keeps the measured volume sizes; nil means sizes aren't available.
 	Usage *usage.Service
 	// Metrics keeps the collected usage samples; nil answers no samples.
@@ -213,6 +216,9 @@ var userRoutes = map[string]bool{
 	"POST /api/v1/deployments/{name}/deploys":          true,
 	"GET /api/v1/deployments/{name}/deploys":           true,
 	"GET /api/v1/deployments/{name}/deploys/{run}":     true,
+	"GET /api/v1/deployments/{name}/icon":              true,
+	"PUT /api/v1/deployments/{name}/icon":              true,
+	"DELETE /api/v1/deployments/{name}/icon":           true,
 	// The environments an admin gave them, and in those only the containers, volumes and
 	// networks they own (scope): someone else's are 404. Creating and recreating containers
 	// with the admin spec, images, stacks and prunes stay with admins.
@@ -371,6 +377,9 @@ var routes = []route{
 	{"DELETE /api/v1/environments/{env}/stacks/{id}/git", (*server).removeStackGit},
 	{"POST /api/v1/environments/{env}/stacks/{id}/git/pull", (*server).pullStackGit},
 	{"GET /api/v1/environments/{env}/stacks/{id}/git/env-example", (*server).getStackEnvExample},
+	{"GET /api/v1/environments/{env}/stacks/{id}/icon", (*server).getStackIcon},
+	{"PUT /api/v1/environments/{env}/stacks/{id}/icon", (*server).setStackIcon},
+	{"DELETE /api/v1/environments/{env}/stacks/{id}/icon", (*server).removeStackIcon},
 	{"GET /api/v1/system/update", (*server).getSystemUpdate},
 	{"POST /api/v1/system/update/check", (*server).checkSystemUpdate},
 	{"POST /api/v1/system/update", (*server).startSystemUpdate},
@@ -400,6 +409,9 @@ var routes = []route{
 	{"POST /api/v1/deployments/{name}/deploys", (*server).startDeploymentRun},
 	{"GET /api/v1/deployments/{name}/deploys", (*server).listDeploymentRuns},
 	{"GET /api/v1/deployments/{name}/deploys/{run}", (*server).getDeploymentRun},
+	{"GET /api/v1/deployments/{name}/icon", (*server).getDeploymentIcon},
+	{"PUT /api/v1/deployments/{name}/icon", (*server).setDeploymentIcon},
+	{"DELETE /api/v1/deployments/{name}/icon", (*server).removeDeploymentIcon},
 	{"/api/", (*server).notFound},
 }
 
@@ -407,7 +419,7 @@ var routes = []route{
 func New(opts Options) http.Handler {
 	s := &server{
 		log: opts.Log, version: opts.Version, auth: opts.Auth, envs: opts.Envs, registries: opts.Registries, audit: opts.Audit, updates: opts.Updates,
-		webhooks: opts.Webhooks, events: opts.Events, deployHooks: opts.DeployHooks, deployments: opts.Deployments, usage: opts.Usage, metrics: opts.Metrics, activity: opts.Activity, backups: opts.Backups, allowances: opts.Allowances, tenant: opts.Tenant, deniedLabels: opts.DeniedLabels, registryClient: opts.RegistryClient,
+		webhooks: opts.Webhooks, events: opts.Events, deployHooks: opts.DeployHooks, deployments: opts.Deployments, icons: opts.Icons, usage: opts.Usage, metrics: opts.Metrics, activity: opts.Activity, backups: opts.Backups, allowances: opts.Allowances, tenant: opts.Tenant, deniedLabels: opts.DeniedLabels, registryClient: opts.RegistryClient,
 		publicURL: opts.PublicURL, secureCookies: opts.SecureCookies, sso: opts.SSO, noPasswordLogin: opts.NoPasswordLogin, recreating: map[string]bool{},
 		stacksDir: opts.StacksDir, stackRunner: opts.StackRunner, stackChecker: opts.StackChecker, stackBusy: map[string]bool{}, gitStacks: opts.GitStacks,
 		self: opts.Self, dockerHost: opts.DockerHost, agentSelf: opts.AgentSelf, diskSpace: opts.DiskSpace,
@@ -495,6 +507,7 @@ type server struct {
 	// deployHooks are the deploy webhooks.
 	deployHooks *deployhooks.Service
 	deployments *deployments.Service
+	icons       *icons.Service
 	// deployTokens serves the requests that carry a deploy token.
 	deployTokens *http.ServeMux
 	usage        *usage.Service

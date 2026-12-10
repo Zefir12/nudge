@@ -31,6 +31,8 @@ type deploymentJSON struct {
 	Role string `json:"role"`
 	// Can lists the actions the caller may do, so the UI hides the others.
 	Can []string `json:"can"`
+	// Icon is the hash of the deployment's icon, "" if none is set (icons.go).
+	Icon string `json:"icon"`
 }
 
 var deploymentActions = []deployments.Action{
@@ -186,9 +188,15 @@ func (s *server) listDeployments(w http.ResponseWriter, r *http.Request) {
 		s.deploymentError(w, "list deployments", err)
 		return
 	}
+	iconHashes, err := s.deploymentIconHashes(r.Context())
+	if err != nil {
+		s.internalError(w, "list deployment icons", err)
+		return
+	}
 	out := make([]deploymentJSON, len(list))
 	for i, d := range list {
 		out[i] = toDeploymentJSON(d, actor.Admin)
+		out[i].Icon = iconHashes[d.ID]
 	}
 	s.writeJSON(w, http.StatusOK, out)
 }
@@ -248,7 +256,14 @@ func (s *server) getDeployment(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.writeJSON(w, http.StatusOK, toDeploymentJSON(d, s.deploymentActor(r).Admin))
+	resp := toDeploymentJSON(d, s.deploymentActor(r).Admin)
+	iconHashes, err := s.deploymentIconHashes(r.Context())
+	if err != nil {
+		s.internalError(w, "get deployment icon", err)
+		return
+	}
+	resp.Icon = iconHashes[d.ID]
+	s.writeJSON(w, http.StatusOK, resp)
 }
 
 type changeDeploymentRequest struct {
@@ -277,7 +292,14 @@ func (s *server) changeDeployment(w http.ResponseWriter, r *http.Request) {
 		s.deploymentError(w, "change deployment", err)
 		return
 	}
-	s.writeJSON(w, http.StatusOK, toDeploymentJSON(d, actor.Admin))
+	resp := toDeploymentJSON(d, actor.Admin)
+	iconHashes, err := s.deploymentIconHashes(r.Context())
+	if err != nil {
+		s.internalError(w, "get deployment icon", err)
+		return
+	}
+	resp.Icon = iconHashes[d.ID]
+	s.writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *server) deleteDeployment(w http.ResponseWriter, r *http.Request) {

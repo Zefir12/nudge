@@ -26,6 +26,22 @@ async function mountView() {
 }
 
 describe('StacksView', () => {
+  it('shows the icon of each stack, or the default without one', async () => {
+    stubApi({
+      'GET /environments/1/stacks': {
+        body: [
+          { name: 'db', containers: 0, running: 0, icon: '' },
+          { name: 'web', containers: 0, running: 0, icon: 'abc123' },
+        ],
+      },
+    });
+    const wrapper = await mountView();
+    const rows = wrapper.findAll('tbody tr');
+    expect(rows[0]!.find('img').exists()).toBe(false);
+    expect(rows[0]!.find('.entity-icon svg').exists()).toBe(true);
+    expect(rows[1]!.find('img').attributes('src')).toBe('/api/v1/environments/1/stacks/web/icon?v=abc123');
+  });
+
   it('lists stacks with their status', async () => {
     stubApi({
       'GET /environments/1/stacks': {
