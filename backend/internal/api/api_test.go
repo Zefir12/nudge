@@ -21,6 +21,7 @@ import (
 	"git.zefirlabs.net/zefir/nudge/backend/internal/docker/dockertest"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/environments"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/gitstacks"
+	"git.zefirlabs.net/zefir/nudge/backend/internal/icons"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/notify"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/oidcproviders"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/registries"
@@ -89,7 +90,7 @@ func newTestHandlerSSO(t *testing.T, connect environments.ConnectFunc, ssoMod fu
 	t.Cleanup(deps.Close)
 	opts := Options{
 		Log: slog.New(slog.DiscardHandler), Version: "v1.0.0", Auth: svc, Envs: envs, Registries: regs, Audit: aud, Updates: upd,
-		Webhooks: hooks, DeployHooks: deploys, Deployments: deps, Web: web,
+		Webhooks: hooks, DeployHooks: deploys, Deployments: deps, Icons: icons.New(st.DB()), Web: web,
 		Usage:      usage.New(usage.Options{DB: st.DB(), Envs: envs, Clock: fixedClock{now}}),
 		Allowances: allowances.New(allowances.Options{DB: st.DB(), Now: func() time.Time { return now }}),
 		GitStacks:  gitstacks.New(gitstacks.Options{DB: st.DB(), Box: box, TempDir: t.TempDir(), AllowFile: true, Now: func() time.Time { return now }}),

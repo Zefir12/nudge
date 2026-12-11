@@ -32,6 +32,8 @@ type stackSummaryResponse struct {
 	// Containers counts the project's containers in any state, Running those running.
 	Containers int `json:"containers"`
 	Running    int `json:"running"`
+	// Icon is the hash of the stack's icon, "" if none is set (icons.go).
+	Icon string `json:"icon"`
 }
 
 type stackResponse struct {
@@ -197,10 +199,15 @@ func (s *server) listStacks(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
+		iconHashes, err := s.stackIconHashes(ctx, envID(r))
+		if err != nil {
+			return nil, err
+		}
 		resp := make([]stackSummaryResponse, 0, len(names))
 		for _, name := range names {
 			n := counts[name]
 			n.Name = name
+			n.Icon = iconHashes[name]
 			resp = append(resp, n)
 		}
 		return resp, nil
@@ -231,6 +238,11 @@ func (s *server) getStack(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
+		iconHashes, err := s.stackIconHashes(ctx, envID(r))
+		if err != nil {
+			return nil, err
+		}
+		n.Icon = iconHashes[name]
 		resp := stackResponse{stackSummaryResponse: n, Compose: f.Compose, Env: f.Env, Services: stackServices(items)}
 		if src != nil {
 			resp.Git = toStackGit(*src)
@@ -349,6 +361,13 @@ func (s *server) createStack(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "create stack", err)
 		return
 	}
+	// An icon left by an earlier stack of this name (set while it was being removed)
+	// isn't this one's.
+	if s.icons != nil {
+		if err := s.icons.RemoveStack(r.Context(), env.ID, req.Name); err != nil {
+			s.log.Error("remove a stale stack icon", "env", env.ID, "stack", req.Name, "err", err)
+		}
+	}
 	resp := stackResponse{
 		stackSummaryResponse: stackSummaryResponse{Name: req.Name}, Compose: f.Compose, Env: f.Env,
 		Services: []stackServiceResponse{},
@@ -455,6 +474,11 @@ func (s *server) removeStack(w http.ResponseWriter, r *http.Request) {
 		// read-only.
 		if s.gitStacks != nil {
 			if err := s.gitStacks.Forget(ctx, env.ID, name); err != nil {
+				return err
+			}
+		}
+		if s.icons != nil {
+			if err := s.icons.RemoveStack(ctx, env.ID, name); err != nil {
 				return err
 			}
 		}

@@ -23,11 +23,15 @@ import {
   type DeployScope,
   type DeployToken,
   type DeploymentHealth,
+  deploymentIconUrl,
+  removeDeploymentIcon,
+  setDeploymentIcon,
 } from '../api/client';
 import CopyToken from '../components/CopyToken.vue';
 import DeploymentHealthForm from '../components/DeploymentHealthForm.vue';
 import DeploySnippets from '../components/DeploySnippets.vue';
 import FoldCard from '../components/FoldCard.vue';
+import IconPicker from '../components/IconPicker.vue';
 import { formatDate, shortId } from '../format';
 
 const route = useRoute();
@@ -184,7 +188,17 @@ function imagesLabel(images: string) {
 </script>
 
 <template>
-  <h1>{{ name }}</h1>
+  <div class="title">
+    <IconPicker
+      kind="deployment"
+      :editable="can('edit')"
+      :src="deployment?.icon ? deploymentIconUrl(name, deployment.icon) : ''"
+      :upload="(f) => setDeploymentIcon(name, f)"
+      :remove="() => removeDeploymentIcon(name)"
+      @changed="(icon) => deployment && (deployment.icon = icon)"
+    />
+    <h1>{{ name }}</h1>
+  </div>
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <p v-if="!deployment && !error" class="muted">Loading…</p>
 
@@ -396,6 +410,18 @@ function imagesLabel(images: string) {
 </template>
 
 <style scoped>
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.9rem;
+  margin-bottom: 1.25rem;
+}
+
+.title h1 {
+  margin: 0;
+}
+
 .card {
   margin-top: 1rem;
 }

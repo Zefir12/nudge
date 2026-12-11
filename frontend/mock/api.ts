@@ -717,15 +717,17 @@ const routes: Route[] = [
       },
     ],
   ],
-  ['GET', /^\/deployments$/, () => deployments],
+  ['GET', /^\/deployments$/, () => deployments.map(withIcons)],
   [
     'GET',
     /^\/deployments\/([^/]+)$/,
-    (m) =>
-      found(
+    (m) => {
+      const d = found(
         deployments.find((d) => d.name === m[1]),
         'deployment',
-      ),
+      );
+      return withIcons(d);
+    },
   ],
   ['GET', /^\/deployments\/([^/]+)\/deploys$/, () => runs],
   [
@@ -912,17 +914,25 @@ const routes: Route[] = [
   [
     'GET',
     new RegExp(`^${envRe}/stacks$`),
-    withEnv((env) => stacks(env).map(({ name, containers, running }) => ({ name, containers, running }))),
+    withEnv((env) =>
+      stacks(env).map(({ name, containers, running }) => ({
+        name,
+        containers,
+        running,
+        icon: iconHash(`stack:${env}:${name}`),
+      })),
+    ),
   ],
   [
     'GET',
     new RegExp(`^${envRe}/stacks/([^/]+)$`),
-    withEnv((env, m) =>
-      found(
+    withEnv((env, m) => {
+      const s = found(
         stacks(env).find((s) => s.name === m[2]),
         'stack',
-      ),
-    ),
+      );
+      return { ...s, icon: iconHash(`stack:${env}:${s.name}`) };
+    }),
   ],
   [
     'GET',
@@ -1047,6 +1057,46 @@ function send(res: ServerResponse, status: number, body?: unknown) {
   res.end(JSON.stringify(body));
 }
 
+// Icons set in the preview, by "stack:<env>:<name>" or "deployment:<name>". The mock
+// trusts the upload's Content-Type; the server checks the bytes.
+const icons = new Map<string, { type: string; data: Buffer; hash: string }>();
+const iconHash = (key: string) => icons.get(key)?.hash ?? '';
+const iconRe = new RegExp(`^(?:${envRe}/stacks/([^/]+)|/deployments/([^/]+))/(icon|stack-icon)$`);
+const withIcons = <D extends { name: string; environment: number; stack: string }>(d: D) => ({
+  ...d,
+  icon: iconHash(`deployment:${d.name}`),
+  stack_icon: iconHash(`stack:${d.environment}:${d.stack}`),
+});
+
+async function serveIcon(req: IncomingMessage, res: ServerResponse, m: RegExpMatchArray) {
+  const env = m[1] ? envOf(decodeURIComponent(m[1])) : undefined;
+  const dep = m[3] ? deployments.find((d) => d.name === decodeURIComponent(m[3]!)) : undefined;
+  let key = m[3]
+    ? `deployment:${decodeURIComponent(m[3])}`
+    : `stack:${env?.id}:${decodeURIComponent(m[2] ?? '')}`;
+  if (m[4] === 'stack-icon') key = `stack:${dep?.environment}:${dep?.stack}`;
+  if (req.method === 'PUT') {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const data = Buffer.concat(chunks);
+    const type = req.headers['content-type'] ?? '';
+    if (!['image/png', 'image/svg+xml'].includes(type))
+      return send(res, 400, { error: 'the icon must be a PNG or an SVG' });
+    if (data.length > 256 * 1024) return send(res, 413, { error: 'the icon is larger than 256 KiB' });
+    const hash = createHash('sha256').update(data).digest('hex').slice(0, 16);
+    icons.set(key, { type, data, hash });
+    return send(res, 200, { icon: hash });
+  }
+  if (req.method === 'DELETE') {
+    icons.delete(key);
+    return send(res, 204);
+  }
+  const icon = icons.get(key);
+  if (!icon) return send(res, 404, { error: 'no icon is set' });
+  res.setHeader('Content-Type', icon.type);
+  res.end(icon.data);
+}
+
 async function readBody(req: IncomingMessage): Promise<unknown> {
   let raw = '';
   for await (const chunk of req) raw += chunk;
@@ -1123,6 +1173,8 @@ export function mockApi(): Plugin {
       server.middlewares.use('/api/v1', async (req, res) => {
         const url = new URL(req.url ?? '/', 'http://mock');
         const method = req.method ?? 'GET';
+        const icon = url.pathname.match(iconRe);
+        if (icon) return serveIcon(req, res, icon);
         const body = await readBody(req);
         // A small delay makes loading states visible.
         await new Promise((r) => setTimeout(r, 150));

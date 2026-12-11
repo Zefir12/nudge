@@ -3,10 +3,10 @@ import { computed, onUnmounted, ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 
 import { logout } from './api/client';
-import AppBreadcrumbs from './components/AppBreadcrumbs.vue';
 import AppSidebar from './components/AppSidebar.vue';
 import AppSpinner from './components/AppSpinner.vue';
 import BrandLogo from './components/BrandLogo.vue';
+import EnvNav from './components/EnvNav.vue';
 import GearButton from './components/GearButton.vue';
 import RestartOverlay from './components/RestartOverlay.vue';
 import SelfUpdatePanel from './components/SelfUpdatePanel.vue';
@@ -19,7 +19,7 @@ const route = useRoute();
 const router = useRouter();
 const settingsOpen = ref(false);
 
-// The environment part of the sidebar follows the open environment, or the one used last.
+// The top bar's environment pages follow the open environment, or the one used last.
 const env = computed(() => (typeof route.params.env === 'string' ? route.params.env : lastEnvironment()));
 watch(
   () => route.params.env,
@@ -75,14 +75,14 @@ async function onLogout() {
   <div v-else class="shell">
     <header class="topbar">
       <RouterLink to="/" class="brand"><BrandLogo /></RouterLink>
-      <AppBreadcrumbs />
+      <EnvNav v-if="env" :env="env" />
       <GearButton v-if="currentUser?.admin" class="settings" label="Settings" @click="settingsOpen = true" />
     </header>
     <SettingsDialog v-if="settingsOpen" title="Settings" @close="settingsOpen = false">
       <SelfUpdatePanel />
     </SettingsDialog>
     <div class="layout">
-      <AppSidebar :env="env" @logout="onLogout" />
+      <AppSidebar @logout="onLogout" />
       <main class="content">
         <RouterView v-if="currentUser?.admin || route.meta.users" />
         <section v-else class="card" role="alert">

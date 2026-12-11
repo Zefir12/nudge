@@ -36,6 +36,7 @@ import (
 	"git.zefirlabs.net/zefir/nudge/backend/internal/gitstacks"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/hostdisk"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/hostload"
+	"git.zefirlabs.net/zefir/nudge/backend/internal/icons"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/metrics"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/notify"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/oidcproviders"
@@ -323,6 +324,7 @@ func serve(ctx context.Context, cfg config.Server, log *slog.Logger) (err error)
 			Webhooks:     hooks,
 			DeployHooks:  deployHooks,
 			Deployments:  deps,
+			Icons:        icons.New(st.DB()),
 			Usage:        usageSvc,
 			Metrics:      metricsSvc,
 			Activity:     activity,

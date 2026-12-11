@@ -18,8 +18,12 @@ import {
   type Stack,
   type StackGitInput,
   type StackLine,
+  removeStackIcon,
+  setStackIcon,
+  stackIconUrl,
 } from '../api/client';
 import FoldCard from '../components/FoldCard.vue';
+import IconPicker from '../components/IconPicker.vue';
 import LoadState from '../components/LoadState.vue';
 import StackEditor from '../components/StackEditor.vue';
 import StackGitForm from '../components/StackGitForm.vue';
@@ -274,7 +278,17 @@ function onRevert() {
   <LoadState :loading="!stack" :error="stack ? '' : error" :ready="stack !== null" @retry="reload">
     <template v-if="stack">
       <p v-if="error" class="error" role="alert">Couldn't refresh the stack: {{ error }}</p>
-      <h1>{{ stack.name }}</h1>
+      <div class="title">
+        <IconPicker
+          kind="stack"
+          editable
+          :src="stack.icon ? stackIconUrl(env, stack.name, stack.icon) : ''"
+          :upload="(f) => setStackIcon(env, stack!.name, f)"
+          :remove="() => removeStackIcon(env, stack!.name)"
+          @changed="(icon) => (stack = { ...stack!, icon })"
+        />
+        <h1>{{ stack.name }}</h1>
+      </div>
       <p class="muted">{{ stack.running }} of {{ stack.containers }} containers running</p>
       <div class="actions">
         <button type="button" class="primary" :disabled="busy" @click="onDeploy">Deploy</button>
@@ -433,6 +447,18 @@ function onRevert() {
 </template>
 
 <style scoped>
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.9rem;
+  margin-bottom: 1.25rem;
+}
+
+.title h1 {
+  margin: 0;
+}
+
 h1 {
   margin-bottom: 0.25rem;
   word-break: break-all;
