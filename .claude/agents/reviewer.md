@@ -12,6 +12,9 @@ prompt names files or risks, review those and skim the rest of the diff for conv
 problems only. Work from the diff: open surrounding code with `grep -n` and targeted
 line ranges, not whole files; use docs/codemap.md to find callers. Skip test files, docs
 and generated or mechanical changes unless asked.
+`make check-rules` (scripts/check-rules.sh) already covers `v-html`, inline styles, HTTP
+outside src/api/client.ts, panics and print statements outside main, skipped TLS
+verification and committed private keys: don't re-check those.
 Check specifically:
 - routes reachable without auth, missing CSRF/Origin checks on cookie-authenticated
   writes, secrets or tokens stored unhashed, logged or returned
@@ -22,8 +25,7 @@ Check specifically:
 - unbounded memory (maps keyed by user/agent input without eviction or a bound)
 - Docker calls without a timeout or the request's context; daemon errors passed to the
   client verbatim
-- swallowed errors, panics outside main, print statements used as logging
-- frontend: HTTP outside src/api/client.ts, `v-html` with server data, inline styles
+- swallowed errors
 - missing tests, docs/api.md, README (flags) or docs/config/ not updated
 List concrete problems as file:line with a suggested fix, ordered by severity, one
 short paragraph each. Say clearly if you found nothing serious. Don't recap what is

@@ -19,12 +19,16 @@ LDFLAGS := -s -w -X git.zefirlabs.net/zefir/nudge/backend/internal/version.Versi
 # Tooling runs in Docker by default (only Docker and make needed on the host).
 # `make test LOCAL=1` uses the host's go / golangci-lint / npm instead. Module and build
 # caches live in named volumes so repeated runs are fast.
+# Git inside the tool containers sees the bind mount under another owner.
+GITENV := -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*'
 ifeq ($(LOCAL),1)
 GO := cd backend && go
 LINT := cd backend && golangci-lint
 NPM := cd frontend && npm
 NPX := cd frontend && npx
 SH := sh
+NPX_GIT := $(NPX)
+LINT_GIT := $(LINT)
 else
 DOCKER_RUN := docker run --rm -v "$(CURDIR)":/src \
 	-v nudge-gomod:/go/pkg/mod -v nudge-gocache:/root/.cache
@@ -34,7 +38,11 @@ WEB_RUN := docker run --rm -v "$(CURDIR)/frontend":/web -w /web $(NODE_IMAGE)
 NPM := $(WEB_RUN) npm
 NPX := $(WEB_RUN) npx
 SH := $(DOCKER_RUN) -w /src $(GO_IMAGE) sh
+# The changed-file targets need git (and the whole checkout) inside the container.
+NPX_GIT := docker run --rm -v "$(CURDIR)":/src $(GITENV) -w /src/frontend $(NODE_IMAGE) npx
+LINT_GIT := $(DOCKER_RUN) $(GITENV) -w /src/backend $(LINT_IMAGE) golangci-lint
 endif
+BASE_REF ?= origin/develop
 
 # Checks print a one-line summary on success and the full output on failure.
 # `make test VERBOSE=1` prints everything (CI-style).
@@ -45,7 +53,7 @@ quiet = out=$$(mktemp) && if ( $(2) ) >"$$out" 2>&1; then echo "ok: $(1)"; rm -f
 	else s=$$?; cat "$$out"; rm -f "$$out"; echo "FAIL: $(1)"; exit $$s; fi
 endif
 
-.PHONY: test lint format tidy run web-install web-test web-check web-format web-build web-dev web-mock \
+.PHONY: test lint test-changed lint-changed check-rules format tidy run web-install web-test web-check web-format web-build web-dev web-mock \
 	build push publish publish-hash
 
 # --- DEV ---
@@ -55,6 +63,7 @@ test: frontend/node_modules
 	@$(call quiet,go test,$(GO) test -race ./...)
 	@$(call quiet,version script test,$(SH) scripts/version_test.sh)
 	@$(call quiet,compose-check test,$(SH) scripts/compose-check_test.sh)
+	@$(call quiet,check-rules test,$(SH) scripts/check-rules_test.sh)
 	@$(call quiet,frontend tests,$(NPX) vp test run)
 
 # golangci-lint (vet, staticcheck, gosec, gofmt/goimports …; backend/.golangci.yml),
@@ -62,6 +71,53 @@ test: frontend/node_modules
 lint: frontend/node_modules
 	@$(call quiet,golangci-lint,$(LINT) run ./...)
 	@$(call quiet,vp check,$(NPX) vp check)
+	@$(call quiet,vue-tsc,$(NPX) vue-tsc --noEmit)
+	@$(MAKE) --no-print-directory check-rules
+
+# Deterministic review rules (scripts/check-rules.sh): prints `file:line rule: message`.
+check-rules:
+	@$(call quiet,check-rules,sh scripts/check-rules.sh)
+
+# Focused checks for use while working (CI and `make test lint` stay the full gate): only
+# what changed since origin/develop (committed, staged, unstaged, untracked). Falls back to
+# the full target when shared config changed (Makefile, CI, Dockerfile, go.mod/sum, lint and
+# frontend build config, scripts/). The agent's import test (cmd/nudge-agent) runs whenever
+# anything under internal/ changed. Run `git fetch origin develop` first for a fresh base.
+CHANGED := scripts/changed.sh
+
+test-changed:
+	@if [ -n "$$($(CHANGED) full)" ]; then echo "shared config changed: full test"; $(MAKE) --no-print-directory test; exit $$?; fi; \
+	$(MAKE) --no-print-directory frontend/node_modules >/dev/null; \
+	pkgs="$$($(CHANGED) gopkgs)"; \
+	if [ "$$($(CHANGED) internal)" = yes ]; then pkgs="$$pkgs ./cmd/nudge-agent"; fi; \
+	pkgs=$$(echo $$pkgs | tr ' ' '\n' | sort -u | tr '\n' ' '); \
+	rc=0; \
+	if [ -n "$$pkgs" ]; then $(MAKE) --no-print-directory test-go-pkgs PKGS="$$pkgs" || rc=1; fi; \
+	if [ -n "$$($(CHANGED) webfiles)" ]; then $(MAKE) --no-print-directory test-web-changed || rc=1; fi; \
+	if [ -z "$$pkgs" ] && [ -z "$$($(CHANGED) webfiles)" ]; then echo "ok: nothing to test"; fi; \
+	exit $$rc
+
+test-go-pkgs:
+	@$(call quiet,go test (changed),$(GO) test -race $(PKGS))
+
+test-web-changed:
+	@$(call quiet,frontend tests (changed),$(NPX_GIT) vp test run --changed $(BASE_REF) --passWithNoTests)
+
+lint-changed:
+	@if [ -n "$$($(CHANGED) full)" ]; then echo "shared config changed: full lint"; $(MAKE) --no-print-directory lint; exit $$?; fi; \
+	$(MAKE) --no-print-directory frontend/node_modules >/dev/null; \
+	rc=0; \
+	if [ -n "$$($(CHANGED) gofiles)" ]; then $(MAKE) --no-print-directory lint-go-new || rc=1; fi; \
+	web="$$($(CHANGED) webfiles)"; \
+	if [ -n "$$web" ]; then $(MAKE) --no-print-directory lint-web-files WEB="$$web" || rc=1; fi; \
+	$(MAKE) --no-print-directory check-rules || rc=1; \
+	exit $$rc
+
+lint-go-new:
+	@$(call quiet,golangci-lint (changed),$(LINT_GIT) run --new-from-rev=$(BASE_REF) ./...)
+
+lint-web-files:
+	@$(call quiet,vp check (changed),$(NPX) vp check $(WEB))
 	@$(call quiet,vue-tsc,$(NPX) vue-tsc --noEmit)
 
 # Applies gofmt + goimports, and the frontend's formatter and lint fixes.
