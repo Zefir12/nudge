@@ -83,6 +83,9 @@
       "Read(./**/*.env)",
       "Read(./**/appsettings.Development.json)",
       "Read(./**/appsettings.Production.json)",
+      "Read(./**/package-lock.json)",
+      "Read(./**/go.sum)",
+      "Read(./**/dist/**)",
       "Read(~/.ssh/**)",
       "Read(~/.local/share/forgejo-cli/**)",
       "Read(~/.git-credentials)"
