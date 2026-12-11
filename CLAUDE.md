@@ -137,7 +137,7 @@ Always run `make test lint` before committing. Fix failures yourself.
 - Never run the real binary against the host's Docker outside a test, and never run
   docker commands except the ones the Makefile runs (`make build` is fine). Never
   start, stop, remove or prune the host's containers, images, volumes or networks.
-- Never touch or print .env files, ~/.ssh, ~/.git-credentials, fj's key file or any credential.
+- Never touch or print real .env files (`*.example` templates are fine to read and edit; never put real values in them), ~/.ssh, ~/.git-credentials, fj's key file or any credential.
 - Never `make publish*` or `make push`, never `docker push`.
 - Never force-push. Never rewrite history on `develop` or `main`.
 - No secrets in the repo. Config comes from flags/env; keep README.md and docs/config/ updated.
