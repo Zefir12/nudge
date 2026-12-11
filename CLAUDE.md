@@ -54,7 +54,10 @@ with its own image. Read PLAN.md for the roadmap and docs/ for decisions.
   `origin/develop` (changed Go packages with -race plus cmd/nudge-agent's import test;
   `golangci-lint --new-from-rev`; `vp test run --changed`, `vp check` on changed files).
   Falls back to the full target when shared config changed (Makefile, CI, Dockerfile,
-  go.mod/sum, lint/build config, scripts/). Quiet like the others; `VERBOSE=1` for the log.
+  go.mod/sum, lint/build config, scripts/), and in Docker mode inside a git worktree (`.git`
+  is a file the containers can't follow; use `LOCAL=1` there for the focused run). Fails if
+  `origin/develop` is missing (`git fetch origin develop`). Quiet like the others;
+  `VERBOSE=1` for the log.
 - `make check-rules`: deterministic review rules (scripts/check-rules.sh, `file:line rule:
   message`); runs in `make lint` and CI. Exempt a line with `rule-ignore: <rule> -- why`.
 - `make format`: gofmt/goimports and `vp check --fix`

@@ -29,6 +29,7 @@ NPX := cd frontend && npx
 SH := sh
 NPX_GIT := $(NPX)
 LINT_GIT := $(LINT)
+NOGIT :=
 else
 DOCKER_RUN := docker run --rm -v "$(CURDIR)":/src \
 	-v nudge-gomod:/go/pkg/mod -v nudge-gocache:/root/.cache
@@ -41,6 +42,9 @@ SH := $(DOCKER_RUN) -w /src $(GO_IMAGE) sh
 # The changed-file targets need git (and the whole checkout) inside the container.
 NPX_GIT := docker run --rm -v "$(CURDIR)":/src $(GITENV) -w /src/frontend $(NODE_IMAGE) npx
 LINT_GIT := $(DOCKER_RUN) $(GITENV) -w /src/backend $(LINT_IMAGE) golangci-lint
+# In a git worktree .git is a file pointing outside the mount, so git can't work in the
+# containers: the focused targets fall back to the full ones (or use LOCAL=1).
+NOGIT := $(shell test -f .git && echo 1)
 endif
 BASE_REF ?= origin/develop
 
@@ -86,7 +90,9 @@ check-rules:
 CHANGED := scripts/changed.sh
 
 test-changed:
-	@if [ -n "$$($(CHANGED) full)" ]; then echo "shared config changed: full test"; $(MAKE) --no-print-directory test; exit $$?; fi; \
+	@$(CHANGED) check || exit 1; \
+	if [ -n "$(NOGIT)" ]; then echo "git worktree without LOCAL=1: full test"; $(MAKE) --no-print-directory test; exit $$?; fi; \
+	if [ -n "$$($(CHANGED) full)" ]; then echo "shared config changed: full test"; $(MAKE) --no-print-directory test; exit $$?; fi; \
 	$(MAKE) --no-print-directory frontend/node_modules >/dev/null; \
 	pkgs="$$($(CHANGED) gopkgs)"; \
 	if [ "$$($(CHANGED) internal)" = yes ]; then pkgs="$$pkgs ./cmd/nudge-agent"; fi; \
@@ -104,7 +110,9 @@ test-web-changed:
 	@$(call quiet,frontend tests (changed),$(NPX_GIT) vp test run --changed $(BASE_REF) --passWithNoTests)
 
 lint-changed:
-	@if [ -n "$$($(CHANGED) full)" ]; then echo "shared config changed: full lint"; $(MAKE) --no-print-directory lint; exit $$?; fi; \
+	@$(CHANGED) check || exit 1; \
+	if [ -n "$(NOGIT)" ]; then echo "git worktree without LOCAL=1: full lint"; $(MAKE) --no-print-directory lint; exit $$?; fi; \
+	if [ -n "$$($(CHANGED) full)" ]; then echo "shared config changed: full lint"; $(MAKE) --no-print-directory lint; exit $$?; fi; \
 	$(MAKE) --no-print-directory frontend/node_modules >/dev/null; \
 	rc=0; \
 	if [ -n "$$($(CHANGED) gofiles)" ]; then $(MAKE) --no-print-directory lint-go-new || rc=1; fi; \

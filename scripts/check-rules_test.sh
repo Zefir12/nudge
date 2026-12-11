@@ -33,7 +33,7 @@ put frontend/src/A.vue '<div :class="a"></div>'
 expect class-ok ""
 put frontend/src/B.ts 'const ws = new WebSocket(u)'
 expect websocket "web-http-outside-client"
-git rm -q -f --cached frontend/src/B.ts
+git rm -q -f --cached frontend/src/B.ts && rm frontend/src/B.ts
 put frontend/src/api/client.ts 'const ws = new WebSocket(u)'
 expect client-ok ""
 put backend/internal/x/x.go 'package x
@@ -53,6 +53,25 @@ expect cmd-print-ok ""
 put backend/internal/x/x.go 'package x
 var c = tls.Config{InsecureSkipVerify: true}'
 expect tls "go-insecure-tls"
+put backend/internal/x/x.go 'package x'
+
+# exact rule names: go-panic-foo must not exempt go-panic
+put backend/internal/x/x.go 'package x
+// rule-ignore: go-panic-foo -- other rule
+func f() { panic("no") }'
+expect ignore-prefix "go-panic"
+put backend/internal/x/x.go 'package x'
+
+# untracked files are scanned (written without git add)
+printf '%s\n' '<div v-html="x"></div>' >frontend/src/New.vue
+expect untracked "frontend/src/New.vue:1 vue-v-html"
+rm frontend/src/New.vue
+
+# names with spaces and colons
+printf '%s\n' '<div v-html="x"></div>' >"frontend/src/My File:1.vue"
+expect odd-name "frontend/src/My File:1.vue:1 vue-v-html"
+rm "frontend/src/My File:1.vue"
+expect clean-again ""
 
 [ "$fails" = 0 ] && echo "ok: check-rules tests"
 exit "$fails"
