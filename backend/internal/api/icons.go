@@ -112,13 +112,16 @@ func (s *server) serveIcon(w http.ResponseWriter, r *http.Request, ic icons.Icon
 
 // stackForIcon resolves the stack an icon route names: its environment ID and name.
 func (s *server) stackForIcon(w http.ResponseWriter, r *http.Request) (int64, string, bool) {
+	if !s.iconsReady(w) {
+		return 0, "", false
+	}
 	name, ok := s.stackName(w, r)
 	if !ok {
 		return 0, "", false
 	}
 	auditTarget(r, name)
 	env, _, ok := s.environment(w, r)
-	if !ok || !s.iconsReady(w) {
+	if !ok {
 		return 0, "", false
 	}
 	if _, err := s.stackDir(env.ID).Read(name); errors.Is(err, stacks.ErrNotFound) {

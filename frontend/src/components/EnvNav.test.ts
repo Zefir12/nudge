@@ -82,6 +82,44 @@ describe('EnvNav', () => {
     expect(wrapper.findAll('a').map((a) => a.text())).toEqual(pages(wrapper));
   });
 
+  it('collapses only when the nav gets narrower than its content', async () => {
+    let navWidth = 1000;
+    let onResize = () => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          onResize = cb;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const proto = HTMLElement.prototype;
+    // The nav stretches; its max-content row needs 600px with every label.
+    vi.spyOn(proto, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('env-nav') ? navWidth : 0;
+    });
+    vi.spyOn(proto, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('row') ? 600 : navWidth;
+    });
+    const wrapper = await mountNav('/env/1/containers');
+    const labels = () => wrapper.findAll('a .label').length;
+    expect(labels()).toBe(7);
+    navWidth = 700;
+    onResize();
+    await flushPromises();
+    expect(labels()).toBe(7);
+    navWidth = 500;
+    onResize();
+    await flushPromises();
+    expect(labels()).toBe(1);
+    navWidth = 650;
+    onResize();
+    await flushPromises();
+    expect(labels()).toBe(7);
+  });
+
   it("keeps only the open page's label when they don't fit", async () => {
     const proto = HTMLElement.prototype;
     vi.spyOn(proto, 'scrollWidth', 'get').mockReturnValue(900);

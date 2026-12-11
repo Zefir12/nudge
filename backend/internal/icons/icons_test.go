@@ -43,6 +43,8 @@ func TestCheck(t *testing.T) {
 		{name: "foreign object", data: []byte(`<svg><foreignObject><div/></foreignObject></svg>`), wantErr: "<foreignObject>"},
 		{name: "event handler", data: []byte(`<svg onload="alert(1)"/>`), wantErr: "event handlers"},
 		{name: "javascript link", data: []byte(`<svg><a href=" JavaScript:alert(1)"><rect/></a></svg>`), wantErr: "scripts"},
+		{name: "javascript with whitespace", data: []byte("<svg><a href=\"java\tscript&#10;:x\"><rect/></a></svg>"), wantErr: "scripts"},
+		{name: "animated javascript", data: []byte(`<svg><a><set attributeName="href" to="javascript:x"/></a></svg>`), wantErr: "scripts"},
 		{name: "xlink javascript", data: []byte(`<svg xmlns:xlink="http://www.w3.org/1999/xlink"><a xlink:href="javascript:x"/></svg>`), wantErr: "scripts"},
 	}
 	for _, tt := range tests {

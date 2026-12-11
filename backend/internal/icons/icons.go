@@ -76,7 +76,8 @@ func Check(data []byte) (string, error) {
 var forbidden = map[string]bool{"script": true, "foreignobject": true, "iframe": true, "embed": true, "object": true}
 
 // checkSVG accepts well-formed XML whose root is <svg>, with no forbidden element, no
-// event handler attribute and no link to a javascript: URL.
+// event handler attribute and no javascript: URL in any attribute (an href, or the value
+// an <animate> or <set> gives one).
 func checkSVG(data []byte) error {
 	d := xml.NewDecoder(bytes.NewReader(data))
 	d.Strict = true
@@ -109,11 +110,23 @@ func checkSVG(data []byte) error {
 			if strings.HasPrefix(attr, "on") {
 				return invalid("the SVG may not have event handlers")
 			}
-			if attr == "href" && strings.HasPrefix(strings.ToLower(strings.TrimSpace(a.Value)), "javascript:") {
+			if isScriptURL(a.Value) {
 				return invalid("the SVG may not link to scripts")
 			}
 		}
 	}
+}
+
+// isScriptURL reports whether v is a javascript: URL as a browser reads it: ASCII
+// whitespace and control characters anywhere in it are ignored, and case doesn't matter.
+func isScriptURL(v string) bool {
+	var b strings.Builder
+	for _, r := range v {
+		if r > ' ' && r != 0x7f {
+			b.WriteRune(r)
+		}
+	}
+	return strings.HasPrefix(strings.ToLower(b.String()), "javascript:")
 }
 
 func hash(data []byte) string {

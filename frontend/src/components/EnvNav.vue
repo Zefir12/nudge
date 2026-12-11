@@ -42,18 +42,22 @@ const visibleSections = computed(() => sections.filter((s) => currentUser.value?
 
 const envInfo = computed(() => environments.value?.find((e) => String(e.id) === props.env));
 
-// expanded shows every label. needed is the row's width with them, measured when what's in
-// it changes; the row collapses while it has less room than that.
+// expanded shows every label. needed is the width of the row's content with them (row is
+// max-content, so it doesn't stretch with the nav), measured when what's in it changes;
+// the row collapses while the nav has less room than that. A nav with no width yet (not
+// laid out) measures nothing.
 const nav = ref<HTMLElement | null>(null);
+const row = ref<HTMLElement | null>(null);
 const expanded = ref(true);
 let needed = 0;
 const fit = () => {
-  if (nav.value) expanded.value = nav.value.clientWidth >= needed;
+  if (nav.value && nav.value.clientWidth > 0) expanded.value = nav.value.clientWidth >= needed;
 };
 async function measure() {
   expanded.value = true;
   await nextTick();
-  needed = nav.value?.scrollWidth ?? 0;
+  if (!nav.value?.clientWidth) return;
+  needed = row.value?.scrollWidth ?? 0;
   fit();
 }
 let observer: ResizeObserver | null = null;
@@ -79,34 +83,40 @@ function active(name: string) {
 
 <template>
   <nav ref="nav" class="env-nav" :class="{ expanded }" :aria-label="`Environment ${envInfo?.name ?? env}`">
-    <span class="env-name" :title="envInfo?.online ? 'Online' : 'Offline'">
-      <ConnPlug :online="!!envInfo?.online" />
-      {{ envInfo?.name ?? env }}
+    <span ref="row" class="row">
+      <span class="env-name" :title="envInfo?.online ? 'Online' : 'Offline'">
+        <ConnPlug :online="!!envInfo?.online" />
+        {{ envInfo?.name ?? env }}
+      </span>
+      <RouterLink
+        v-for="s in visibleSections"
+        :key="s.name"
+        :to="{ name: s.name, params: { env } }"
+        :class="{ active: active(s.name) }"
+        :title="s.label"
+        :aria-label="s.label"
+        :aria-current="active(s.name) ? 'page' : undefined"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="s.icon" /></svg>
+        <span v-if="expanded || active(s.name)" class="label">{{ s.label }}</span>
+      </RouterLink>
     </span>
-    <RouterLink
-      v-for="s in visibleSections"
-      :key="s.name"
-      :to="{ name: s.name, params: { env } }"
-      :class="{ active: active(s.name) }"
-      :title="s.label"
-      :aria-label="s.label"
-      :aria-current="active(s.name) ? 'page' : undefined"
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="s.icon" /></svg>
-      <span v-if="expanded || active(s.name)" class="label">{{ s.label }}</span>
-    </RouterLink>
   </nav>
 </template>
 
 <style scoped>
 .env-nav {
-  display: flex;
   flex: 1;
-  align-items: center;
-  gap: 2px;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
 }
 
 .env-name {
