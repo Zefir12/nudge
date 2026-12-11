@@ -60,6 +60,9 @@ jobs:
       - name: Compose check script tests
         run: sh ../scripts/compose-check_test.sh
 
+      - name: Check rules script tests
+        run: sh ../scripts/check-rules_test.sh
+
   lint:
     name: lint (golangci-lint)
     runs-on: docker
@@ -88,6 +91,20 @@ jobs:
 
       - name: Lint
         run: golangci-lint run ./...
+
+  rules:
+    name: rules (check-rules)
+    runs-on: docker
+    timeout-minutes: 5
+    container:
+      image: node:24.22.1 # keep in sync with the Makefile; needs git for the checkout's file list
+    steps:
+      - name: Checkout
+        uses: https://data.forgejo.org/actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      # Deterministic review rules (scripts/check-rules.sh); same as the one in `make lint`.
+      - name: Check rules
+        run: sh scripts/check-rules.sh
 
   web:
     name: web (vp check, vue-tsc, vp test)

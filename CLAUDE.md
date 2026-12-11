@@ -50,6 +50,16 @@ with its own image. Read PLAN.md for the roadmap and docs/ for decisions.
 ## Commands
 - `make test`: Go tests with -race, then the frontend tests (`vp test run`)
 - `make lint`: golangci-lint, `vp check`, `vue-tsc --noEmit`
+- `make test-changed` / `make lint-changed`: the same checks on only what changed since
+  `origin/develop` (changed Go packages with -race plus cmd/nudge-agent's import test;
+  `golangci-lint --new-from-rev`; `vp test run --changed`, `vp check` on changed files).
+  Falls back to the full target when shared config changed (Makefile, CI, Dockerfile,
+  go.mod/sum, lint/build config, scripts/), and in Docker mode inside a git worktree (`.git`
+  is a file the containers can't follow; use `LOCAL=1` there for the focused run). Fails if
+  `origin/develop` is missing (`git fetch origin develop`). Quiet like the others;
+  `VERBOSE=1` for the log.
+- `make check-rules`: deterministic review rules (scripts/check-rules.sh, `file:line rule:
+  message`); runs in `make lint` and CI. Exempt a line with `rule-ignore: <rule> -- why`.
 - `make format`: gofmt/goimports and `vp check --fix`
 - `make tidy`: `go mod tidy` (after adding or removing imports)
 - `make web-mock MOCK_ADDR=<ip>`: UI preview with hot reload on <ip>:5173 and a mock API
