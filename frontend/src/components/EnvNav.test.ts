@@ -20,6 +20,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 async function mountNav(path: string, env = '1') {
@@ -70,11 +71,22 @@ describe('EnvNav', () => {
     { path: '/env/1/containers/abc/redeploy', want: ['Containers'] },
     // The last environment's pages show outside it, none of them active.
     { path: '/deployments', want: [] },
-  ])('marks $want active on $path, with its label', async ({ path, want }) => {
+  ])('marks $want active on $path', async ({ path, want }) => {
     const wrapper = await mountNav(path);
     const active = wrapper.findAll('a[aria-current="page"]');
     expect(active.map((a) => a.attributes('aria-label'))).toEqual(want);
-    expect(active.map((a) => a.text())).toEqual(want);
-    expect(wrapper.findAll('a .label')).toHaveLength(want.length);
+  });
+
+  it('shows every label when they fit', async () => {
+    const wrapper = await mountNav('/env/1/containers');
+    expect(wrapper.findAll('a').map((a) => a.text())).toEqual(pages(wrapper));
+  });
+
+  it("keeps only the open page's label when they don't fit", async () => {
+    const proto = HTMLElement.prototype;
+    vi.spyOn(proto, 'scrollWidth', 'get').mockReturnValue(900);
+    vi.spyOn(proto, 'clientWidth', 'get').mockReturnValue(400);
+    const wrapper = await mountNav('/env/1/containers');
+    expect(wrapper.findAll('a .label').map((l) => l.text())).toEqual(['Containers']);
   });
 });

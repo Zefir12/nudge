@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 
 import { environments } from '../environments';
@@ -7,7 +7,8 @@ import { currentUser } from '../session';
 import ConnPlug from './ConnPlug.vue';
 
 // EnvNav is the top bar's row of the open environment's pages (or the one used last):
-// its name, then one icon per page; the open page's icon also shows its label.
+// its name, then one icon per page with its label. When the labels don't fit, only the
+// open page's keeps its label.
 const props = defineProps<{ env: string }>();
 
 const route = useRoute();
@@ -41,6 +42,31 @@ const visibleSections = computed(() => sections.filter((s) => currentUser.value?
 
 const envInfo = computed(() => environments.value?.find((e) => String(e.id) === props.env));
 
+// expanded shows every label. needed is the row's width with them, measured when what's in
+// it changes; the row collapses while it has less room than that.
+const nav = ref<HTMLElement | null>(null);
+const expanded = ref(true);
+let needed = 0;
+const fit = () => {
+  if (nav.value) expanded.value = nav.value.clientWidth >= needed;
+};
+async function measure() {
+  expanded.value = true;
+  await nextTick();
+  needed = nav.value?.scrollWidth ?? 0;
+  fit();
+}
+let observer: ResizeObserver | null = null;
+onMounted(() => {
+  void measure();
+  if (typeof ResizeObserver !== 'undefined' && nav.value) {
+    observer = new ResizeObserver(fit);
+    observer.observe(nav.value);
+  }
+});
+onBeforeUnmount(() => observer?.disconnect());
+watch(() => [envInfo.value?.name, visibleSections.value.length], measure);
+
 // A page is active on its list and on its detail and form pages (stack, stack-new); the
 // tenant form's pages are the containers'. Nothing is active outside an environment.
 function active(name: string) {
@@ -52,7 +78,7 @@ function active(name: string) {
 </script>
 
 <template>
-  <nav class="env-nav" :aria-label="`Environment ${envInfo?.name ?? env}`">
+  <nav ref="nav" class="env-nav" :class="{ expanded }" :aria-label="`Environment ${envInfo?.name ?? env}`">
     <span class="env-name" :title="envInfo?.online ? 'Online' : 'Offline'">
       <ConnPlug :online="!!envInfo?.online" />
       {{ envInfo?.name ?? env }}
@@ -67,7 +93,7 @@ function active(name: string) {
       :aria-current="active(s.name) ? 'page' : undefined"
     >
       <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="s.icon" /></svg>
-      <span v-if="active(s.name)" class="label">{{ s.label }}</span>
+      <span v-if="expanded || active(s.name)" class="label">{{ s.label }}</span>
     </RouterLink>
   </nav>
 </template>
@@ -75,6 +101,7 @@ function active(name: string) {
 <style scoped>
 .env-nav {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 2px;
   min-width: 0;

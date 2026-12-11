@@ -9,8 +9,8 @@ only the variables, never raw colours.
 ## Layout
 - **Top bar** (56px, sticky, translucent with blur): logo (links to `/`), the open (or
   last used) environment's pages (`EnvNav.vue`: its name and connection plug, then one
-  icon per page: Overview, Stacks, Containers, Images, Volumes, Networks, Events; the open
-  page's icon also shows its label; pages that belong to one environment go here), and for
+  icon per page with its label: Overview, Stacks, Containers, Images, Volumes, Networks,
+  Events; when the labels don't fit, only the open page's keeps one; pages that belong to one environment go here), and for
   admins a gear on the right (Settings modal: nudge's version and update). A hairline along the bottom
   edge fades from transparent to `--accent-border` and back.
 - **Sidebar** (248px, sticky), `AppSidebar.vue`:
