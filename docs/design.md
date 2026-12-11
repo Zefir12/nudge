@@ -7,18 +7,18 @@ small radii, an orange accent. Tokens live in `frontend/src/style.css`; componen
 only the variables, never raw colours.
 
 ## Layout
-- **Top bar** (56px, sticky, translucent with blur): logo (links to `/`), breadcrumb
-  (Dashboard / environment / section; the current page is plain text), and for admins a
-  gear on the right (Settings modal: nudge's version and update). A hairline along the bottom
+- **Top bar** (56px, sticky, translucent with blur): logo (links to `/`), the open (or
+  last used) environment's pages (`EnvNav.vue`: its name and connection plug, then one
+  icon per page: Overview, Stacks, Containers, Images, Volumes, Networks, Events; the open
+  page's icon also shows its label; pages that belong to one environment go here), and for
+  admins a gear on the right (Settings modal: nudge's version and update). A hairline along the bottom
   edge fades from transparent to `--accent-border` and back.
 - **Sidebar** (248px, sticky), `AppSidebar.vue`:
   - Global part, the same on every page: account box (avatar initial, name, role, log out),
     environment picker (`EnvSwitcher`: no box or status, an icon picked by hashing the
     environment's name, `envIcon.ts`), then Dashboard, Registries,
-    Notifications, API tokens, Audit log.
-  - Per-environment part below a divider: headed by the open (or last used) environment's
-    name and connection plug; Overview, Stacks, Containers, Images, Volumes, Networks, Events. Pages that
-    belong to one environment go here; pages that span environments go in the global part.
+    Notifications, API tokens, Audit log. Pages that span environments go here; an
+    environment's pages are in the top bar.
 - **Global dashboard** (`/`): one large tile per environment (`EnvironmentTile`), two per row,
   plus an "Add environment" tile for admins. Environments are managed here, in modals
   (`SettingsDialog`), for admins: the "Add environment" button and tile open the name form

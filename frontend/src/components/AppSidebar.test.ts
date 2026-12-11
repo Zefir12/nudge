@@ -20,10 +20,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mountSidebar(path: string, env: string | null) {
+async function mountSidebar(path: string) {
   const router = createAppRouter(createMemoryHistory());
   await router.push(path);
-  const wrapper = mount(AppSidebar, { props: { env }, global: { plugins: [router] } });
+  const wrapper = mount(AppSidebar, { global: { plugins: [router] } });
   await flushPromises();
   return wrapper;
 }
@@ -32,8 +32,8 @@ const labels = (navs: ReturnType<Awaited<ReturnType<typeof mountSidebar>>['findA
   navs.map((a) => a.text());
 
 describe('AppSidebar', () => {
-  it('shows the account, the global pages and the environment pages', async () => {
-    const wrapper = await mountSidebar('/env/1/containers', '1');
+  it('shows the account and the global pages', async () => {
+    const wrapper = await mountSidebar('/env/1/containers');
     expect(wrapper.find('.account').text()).toContain('admin');
     expect(labels(wrapper.findAll('nav[aria-label="Global"] a'))).toEqual([
       'Dashboard',
@@ -46,24 +46,15 @@ describe('AppSidebar', () => {
       'Audit log',
       'Backup',
     ]);
-    const envNav = wrapper.find('nav.env');
-    expect(envNav.find('.group').text()).toBe('local');
-    expect(envNav.find('a[href="/env/1/images"]').exists()).toBe(true);
+    // An environment's pages are in the top bar (EnvNav).
+    expect(wrapper.find('a[href="/env/1/images"]').exists()).toBe(false);
   });
 
   it('shows a user only the pages open to users', async () => {
     currentUser.value = user;
-    const wrapper = await mountSidebar('/deployments', '1');
+    const wrapper = await mountSidebar('/deployments');
     expect(wrapper.find('.account .role').text()).toBe('User');
     expect(labels(wrapper.findAll('nav[aria-label="Global"] a'))).toEqual(['Deployments', 'API tokens']);
-    // Their environment pages: no stacks or images, which stay with admins.
-    expect(labels(wrapper.findAll('nav.env a'))).toEqual([
-      'Overview',
-      'Containers',
-      'Volumes',
-      'Networks',
-      'Events',
-    ]);
     expect(wrapper.find('.switcher').exists()).toBe(true);
   });
 
@@ -72,35 +63,26 @@ describe('AppSidebar', () => {
       'GET /environments': { body: envs },
       'GET /health': { body: { status: 'ok', version: 'v1.4.2' } },
     });
-    const wrapper = await mountSidebar('/', null);
+    const wrapper = await mountSidebar('/');
     expect(wrapper.find('.version').text()).toBe('nudge v1.4.2');
   });
 
   it('leaves out the version when health fails', async () => {
-    const wrapper = await mountSidebar('/', null);
+    const wrapper = await mountSidebar('/');
     expect(wrapper.find('.version').exists()).toBe(false);
   });
 
-  it('leaves out the environment part when there is no environment', async () => {
-    const wrapper = await mountSidebar('/', null);
-    expect(wrapper.find('nav.env').exists()).toBe(false);
-  });
-
   it.each([
-    { path: '/', env: null, want: 'Dashboard' },
-    { path: '/registries/3', env: null, want: 'Registries' },
-    { path: '/env/1', env: '1', want: 'Overview' },
-    { path: '/env/1/containers/abc', env: '1', want: 'Containers' },
-    { path: '/env/1/new-stack', env: '1', want: 'Stacks' },
-    { path: '/env/1/deploy', env: '1', want: 'Containers' },
-    { path: '/env/1/containers/abc/redeploy', env: '1', want: 'Containers' },
-  ])('marks $want active on $path', async ({ path, env, want }) => {
-    const wrapper = await mountSidebar(path, env);
-    expect(labels(wrapper.findAll('a[aria-current="page"]'))).toEqual([want]);
+    { path: '/', want: ['Dashboard'] },
+    { path: '/registries/3', want: ['Registries'] },
+    { path: '/env/1/containers', want: [] },
+  ])('marks $want active on $path', async ({ path, want }) => {
+    const wrapper = await mountSidebar(path);
+    expect(labels(wrapper.findAll('a[aria-current="page"]'))).toEqual(want);
   });
 
   it('asks to log out', async () => {
-    const wrapper = await mountSidebar('/', null);
+    const wrapper = await mountSidebar('/');
     await wrapper.find('button[aria-label="Log out"]').trigger('click');
     expect(wrapper.emitted('logout')).toHaveLength(1);
   });
