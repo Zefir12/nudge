@@ -56,7 +56,8 @@ with its own image. Read PLAN.md for the roadmap and docs/ for decisions.
   (frontend/mock/); docs/codemap.md "Preview the UI"
 - `make web-build`: builds the frontend and copies it into backend/internal/web/dist
 - `make build`: builds both Docker images (nudge, nudge-agent) locally
-Always run `make test lint` before committing. Fix failures yourself.
+Always run `make test lint` before committing (quiet: one `ok:` line per step, full output
+on failure; `VERBOSE=1` for everything). Fix failures yourself.
 
 ## Conventions
 - Small packages, small interfaces defined where they are used (the Docker client is
@@ -82,24 +83,28 @@ Always run `make test lint` before committing. Fix failures yourself.
 - Small commits, imperative messages ("Add container list endpoint").
 
 ## Working efficiently (token budget)
-- Start from docs/codemap.md: which package, entry point and test helpers. Don't
+- Start from docs/codemap.md: which package/component, entry point and test helpers. Don't
   re-explore the tree, and keep the map current when packages or entry points change.
-- Search before reading: `grep -n` for the symbol, then Read only those lines
-  (offset/limit or `sed -n A,Bp`). Never `cat` or Read a whole file over ~300 lines;
-  this applies to shell reads too. Read a whole file only when you'll edit most of it.
-  Never dump whole specs or docs to copy a format: read one section.
-- README.md is an overview only. For config docs, grep docs/config/ and edit one page.
-- One issue per session. Once the PR is open (or the review fixes are pushed), stop and
-  switch back to develop. Every turn re-sends everything already read, so a long
-  session costs far more than a fresh one.
+- Search before reading: `grep -n` for the symbol, then read only those lines (Read with
+  offset/limit, or `sed -n A,Bp`). Never read a whole file over ~300 lines, and that applies
+  to shell reads (`cat`, `head`, `less`) too. Read a whole file only when you'll edit most of it.
+- Long docs (docs/api.md, docs/architecture.md, PLAN.md, README.md): grep the headings and
+  read one section. For config docs, grep docs/config/ and edit one page. Never dump a whole
+  spec or doc to copy its format.
+- Never read generated or vendored files: package-lock.json, backend/go.sum,
+  backend/internal/web/dist/ and frontend/dist/ (build output), docs/brand/*.svg, docs/img/.
+  The settings deny the worst of them.
+- One issue per session. Once the PR is open (or the review fixes are pushed), stop and switch
+  back to develop. Every turn re-sends everything already read, so a long session costs far
+  more than a fresh one.
 - Batch independent reads, edits and checks into one call; avoid one-line round trips.
-- Filter command output: `make test 2>&1 | grep -v '^ok'`, lint's tail.
-- Reviewer agent (runs on a cheaper model): the prompt is two to four lines naming the
-  two or three files that carry the risk and the specific risk to check; no summary of
-  the change, it reads the diff itself. Skip it for docs-only or mechanical changes and
-  for diffs under ~50 changed non-test lines, except anything touching
-  backend/internal/auth, backend/internal/tunnel, backend/internal/agent or the API's
-  auth middleware: those are always reviewed.
+- Make targets print failures only; use `VERBOSE=1` when you need the full log. For other
+  commands, filter (`2>&1 | tail -30`, `grep -E 'FAIL|error'`).
+- Reviewer agent (cheaper model): the prompt is two to four lines naming the two or three files
+  that carry the risk and the specific risk to check; no summary of the change, it reads the
+  diff itself. Skip it for docs-only or mechanical changes and for diffs under ~50 changed
+  non-test lines, except backend/internal/auth, backend/internal/tunnel, backend/internal/agent
+  and the API's auth middleware: those are always reviewed.
 
 ## Git workflow
 - `develop` is the integration branch; `main` is for releases. Never commit to main.

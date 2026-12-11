@@ -36,6 +36,15 @@ NPX := $(WEB_RUN) npx
 SH := $(DOCKER_RUN) -w /src $(GO_IMAGE) sh
 endif
 
+# Checks print a one-line summary on success and the full output on failure.
+# `make test VERBOSE=1` prints everything (CI-style).
+ifeq ($(VERBOSE),1)
+quiet = $(2)
+else
+quiet = out=$$(mktemp) && if ( $(2) ) >"$$out" 2>&1; then echo "ok: $(1)"; rm -f "$$out"; \
+	else s=$$?; cat "$$out"; rm -f "$$out"; echo "FAIL: $(1)"; exit $$s; fi
+endif
+
 .PHONY: test lint format tidy run web-install web-test web-check web-format web-build web-dev web-mock \
 	build push publish publish-hash
 
@@ -43,17 +52,17 @@ endif
 
 # Go tests (race detector), the shell scripts', then the frontend's.
 test: frontend/node_modules
-	$(GO) test -race ./...
-	$(SH) scripts/version_test.sh
-	$(SH) scripts/compose-check_test.sh
-	$(NPX) vp test run
+	@$(call quiet,go test,$(GO) test -race ./...)
+	@$(call quiet,version script test,$(SH) scripts/version_test.sh)
+	@$(call quiet,compose-check test,$(SH) scripts/compose-check_test.sh)
+	@$(call quiet,frontend tests,$(NPX) vp test run)
 
 # golangci-lint (vet, staticcheck, gosec, gofmt/goimports …; backend/.golangci.yml),
 # then the frontend's format, lint and type checks.
 lint: frontend/node_modules
-	$(LINT) run ./...
-	$(NPX) vp check
-	$(NPX) vue-tsc --noEmit
+	@$(call quiet,golangci-lint,$(LINT) run ./...)
+	@$(call quiet,vp check,$(NPX) vp check)
+	@$(call quiet,vue-tsc,$(NPX) vue-tsc --noEmit)
 
 # Applies gofmt + goimports, and the frontend's formatter and lint fixes.
 format: frontend/node_modules
@@ -78,11 +87,11 @@ frontend/node_modules: frontend/package.json frontend/package-lock.json
 web-install: frontend/node_modules
 
 web-test: frontend/node_modules
-	$(NPX) vp test run
+	@$(call quiet,frontend tests,$(NPX) vp test run)
 
 web-check: frontend/node_modules
-	$(NPX) vp check
-	$(NPX) vue-tsc --noEmit
+	@$(call quiet,vp check,$(NPX) vp check)
+	@$(call quiet,vue-tsc,$(NPX) vue-tsc --noEmit)
 
 web-format: frontend/node_modules
 	$(NPX) vp check --fix
