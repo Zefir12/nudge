@@ -113,6 +113,9 @@ Cross-origin writes are refused with `403`: a `POST`/`PUT`/`PATCH`/`DELETE` must
 | DELETE | `/api/v1/environments/{env}/stacks/{name}/git` | session | detach from the repository, keeping the files; `204` |
 | POST | `/api/v1/environments/{env}/stacks/{name}/git/pull` | session | get the files from the repository and deploy them, output as JSON lines |
 | GET | `/api/v1/environments/{env}/stacks/{name}/git/env-example` | session | the repository's env example or env file (`env_example_path`, `env_path`, or else a `.env.example`) at the head of the ref, for the .env editor; see Stacks from git |
+| GET | `/api/v1/environments/{env}/stacks/{name}/icon` | session | the stack's icon (PNG or SVG), `404` if none is set; see Icons |
+| PUT | `/api/v1/environments/{env}/stacks/{name}/icon` | session | set the stack's icon: the file's bytes as the body → `{"icon": hash}`; see Icons |
+| DELETE | `/api/v1/environments/{env}/stacks/{name}/icon` | session | remove the stack's icon (the UI shows the default) |
 | GET | `/api/v1/environments/{env}/updates` | session | the last image update check; see Image updates |
 | POST | `/api/v1/environments/{env}/updates/check` | session | check the environment's images now |
 | GET | `/api/v1/environments/{env}/updates/history` | session | updates made through nudge, with the image each replaced |
@@ -142,6 +145,10 @@ Cross-origin writes are refused with `403`: a `POST`/`PUT`/`PATCH`/`DELETE` must
 | POST | `/api/v1/deployments/{name}/deploys` | session or deploy token (`deploy`) | queue a run `{"variables": {...}}`; `?wait=1` waits for it, `?stream=1` streams its progress; see Deployments |
 | GET | `/api/v1/deployments/{name}/deploys` | session or deploy token (`runs:read`) | runs, newest first (the last 100) |
 | GET | `/api/v1/deployments/{name}/deploys/{run}` | session or deploy token (`runs:read`) | one run |
+| GET | `/api/v1/deployments/{name}/icon` | session (`view`) | the deployment's icon, `404` if none is set; see Icons |
+| PUT | `/api/v1/deployments/{name}/icon` | session (`edit`) | set the deployment's icon: the file's bytes as the body → `{"icon": hash}`; see Icons |
+| DELETE | `/api/v1/deployments/{name}/icon` | session (`edit`) | remove the deployment's icon |
+| GET | `/api/v1/deployments/{name}/stack-icon` | session (`view`) | the icon of the deployment's stack, `404` if none is set; see Icons |
 
 "session" means a session cookie or an API token.
 
@@ -969,6 +976,26 @@ is in the audit log with the stack's name as its target.
 - `DELETE .../stacks/{name}` deletes the files; `409` while the project has containers
   (take it down first). On an agent environment the agent's copy is deleted too, so the
   agent must be online (`503` otherwise); an agent too old for stacks never had one.
+
+### Icons
+
+Stacks and deployments can have an icon; without one the UI shows a default for the kind.
+Stack and deployment answers (lists included) carry `icon`, the icon's hash, or `""` if
+none is set; the UI loads `.../icon?v=<hash>`, so a new icon is a new URL. A deployment
+also carries `stack_icon`, its stack's icon hash, served by `.../stack-icon` to anyone who
+may view the deployment (the stack's own route is for admins).
+
+- `PUT .../icon` takes the file's raw bytes as the body, at most 256 KiB (`413` above).
+  What it is comes from the bytes, not the `Content-Type`: a PNG (at most 2048×2048
+  pixels) or well-formed XML whose root is `<svg>`. An SVG with `<script>`,
+  `<foreignObject>`, `<iframe>`, `<embed>` or `<object>`, an `on*` attribute or a
+  `javascript:` link is refused (`400`, with the reason). Answers `{"icon": hash}`.
+- `GET .../icon` answers the bytes with their type, the hash as the `ETag` (`304` on
+  `If-None-Match`) and a Content-Security-Policy that sandboxes the icon and allows no
+  scripts or loads, for an SVG opened on its own.
+- A stack's icon is removed with the stack, and a new stack never inherits one; a
+  deployment's goes with the deployment. Stacks' icons are for admins, like stacks; a
+  deployment's icon is seen by whoever may view it and set by whoever may edit it.
 
 ### Stacks from git
 A stack's compose file (and optionally some of its variables) can come from a git

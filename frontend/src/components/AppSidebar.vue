@@ -3,14 +3,11 @@ import { computed, onMounted, ref } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 
 import { getHealth } from '../api/client';
-import { environments } from '../environments';
 import { currentUser } from '../session';
-import ConnPlug from './ConnPlug.vue';
 import EnvSwitcher from './EnvSwitcher.vue';
 
-// AppSidebar has a global part (account, environment picker, pages that are not about one
-// environment) and a part for the open environment, or the one used last.
-const props = defineProps<{ env: string | null }>();
+// AppSidebar has the account, the environment picker and the pages that are not about one
+// environment; an environment's pages are in the top bar (EnvNav).
 const emit = defineEmits<{ logout: [] }>();
 
 const route = useRoute();
@@ -63,43 +60,6 @@ const globalItems = [
 const isAdmin = computed(() => !!currentUser.value?.admin);
 const visibleItems = computed(() => globalItems.filter((item) => isAdmin.value || item.users));
 
-// users: sections open to users without the admin role.
-const sections = [
-  { name: 'stacks', label: 'Stacks', icon: 'M12 2L2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5' },
-  {
-    name: 'containers',
-    label: 'Containers',
-    users: true,
-    icon: 'M21 16V8l-9-5-9 5v8l9 5 9-5zM3.3 7L12 12l8.7-5M12 22V12',
-  },
-  { name: 'images', label: 'Images', icon: 'M3 3h18v18H3zM3 9h18M9 21V9' },
-  {
-    name: 'volumes',
-    label: 'Volumes',
-    users: true,
-    icon: 'M22 12H2M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6zM6 16h.01M10 16h.01',
-  },
-  {
-    name: 'networks',
-    label: 'Networks',
-    users: true,
-    icon: 'M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4',
-  },
-  { name: 'events', label: 'Events', users: true, icon: 'M22 12h-4l-3 9L9 3l-3 9H2' },
-];
-const visibleSections = computed(() => sections.filter((s) => isAdmin.value || s.users));
-const overviewIcon = 'M12 14l4-4M3.3 19a10 10 0 1 1 17.4 0';
-
-const envInfo = computed(() => environments.value?.find((e) => String(e.id) === props.env));
-
-// A section is active on its list and on its detail and form pages (stack, stack-new);
-// the tenant form's pages are the containers'.
-function sectionActive(name: string) {
-  const here = String(route.name ?? '');
-  if (!route.params.env) return false;
-  return here.startsWith(name.slice(0, -1)) || (name === 'containers' && here.startsWith('tenant-'));
-}
-
 // A global page is active on itself and below it (/registries/3).
 function globalActive(to: string, exact?: boolean) {
   return exact ? route.path === to : route.path === to || route.path.startsWith(`${to}/`);
@@ -134,31 +94,6 @@ function globalActive(to: string, exact?: boolean) {
       >
         <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="item.icon" /></svg>
         {{ item.label }}
-      </RouterLink>
-    </nav>
-
-    <nav v-if="env" class="env" :aria-label="`Environment ${envInfo?.name ?? env}`">
-      <span class="group">
-        <ConnPlug :online="!!envInfo?.online" />
-        {{ envInfo?.name ?? env }}
-      </span>
-      <RouterLink
-        :to="{ name: 'env', params: { env } }"
-        :class="{ active: route.name === 'env' }"
-        :aria-current="route.name === 'env' ? 'page' : undefined"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="overviewIcon" /></svg>
-        Overview
-      </RouterLink>
-      <RouterLink
-        v-for="s in visibleSections"
-        :key="s.name"
-        :to="{ name: s.name, params: { env } }"
-        :class="{ active: sectionActive(s.name) }"
-        :aria-current="sectionActive(s.name) ? 'page' : undefined"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="s.icon" /></svg>
-        {{ s.label }}
       </RouterLink>
     </nav>
 
@@ -259,11 +194,6 @@ nav {
   gap: 2px;
 }
 
-nav.env {
-  padding-top: 1rem;
-  border-top: 1px solid var(--border);
-}
-
 .group {
   display: flex;
   align-items: center;
@@ -274,11 +204,6 @@ nav.env {
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.14em;
-}
-
-.group .plug {
-  width: 16px;
-  height: 16px;
 }
 
 .version {

@@ -2,7 +2,8 @@
 import { computed, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 
-import { listContainers, listStacks } from '../api/client';
+import { listContainers, listStacks, stackIconUrl } from '../api/client';
+import EntityIcon from '../components/EntityIcon.vue';
 import LoadState from '../components/LoadState.vue';
 import UpdateBadge from '../components/UpdateBadge.vue';
 import { useLiveReload } from '../composables/useEvents';
@@ -66,7 +67,11 @@ const status = (s: { containers: number; running: number }) => {
           <tbody>
             <tr v-for="s in shown" :key="s.name">
               <td class="break">
-                <RouterLink :to="{ name: 'stack', params: { env, id: s.name } }">{{ s.name }}</RouterLink>
+                <RouterLink class="named" :to="{ name: 'stack', params: { env, id: s.name } }"
+                  ><EntityIcon kind="stack" :src="s.icon ? stackIconUrl(env, s.name, s.icon) : ''" />{{
+                    s.name
+                  }}</RouterLink
+                >
                 <UpdateBadge v-if="stackUpdates.get(s.name)" :update="stackUpdates.get(s.name)!" />
               </td>
               <td>
@@ -82,6 +87,12 @@ const status = (s: { containers: number; running: number }) => {
 </template>
 
 <style scoped>
+.named {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;

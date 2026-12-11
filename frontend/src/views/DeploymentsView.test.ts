@@ -109,6 +109,26 @@ describe('DeploymentsView', () => {
     expect(row).toContain('owner');
   });
 
+  it('shows the icons of each deployment and its stack', async () => {
+    stubApi({
+      'GET /deployments': {
+        body: [
+          { ...shop, icon: 'd1', stack_icon: 's1' },
+          { ...shop, name: 'blog' },
+        ],
+      },
+      'GET /environments': { body: [local] },
+    });
+    const { wrapper } = await mountView();
+    const [first, second] = wrapper.findAll('tbody tr');
+    expect(first!.findAll('img').map((i) => i.attributes('src'))).toEqual([
+      '/api/v1/deployments/shop/icon?v=d1',
+      '/api/v1/deployments/shop/stack-icon?v=s1',
+    ]);
+    expect(second!.findAll('img')).toHaveLength(0);
+    expect(second!.findAll('.entity-icon svg')).toHaveLength(2);
+  });
+
   it('creates a deployment and opens it', async () => {
     const fetch = stubApi({
       'GET /deployments': { body: [] },

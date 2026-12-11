@@ -1279,6 +1279,8 @@ export interface StackSummary {
   // containers counts the project's containers in any state, running those running.
   containers: number;
   running: number;
+  // icon is the hash of the stack's icon, '' if none is set (stackIconUrl).
+  icon: string;
 }
 
 export interface Stack extends StackSummary {
@@ -1396,6 +1398,25 @@ export const checkStack = (files: StackFiles) => apiFetch<{ errors: string[] }>(
 // removeStack deletes a stack's files; it must be down first.
 export const removeStack = (env: string, name: string) =>
   apiFetch<void>(envPath(env, `/stacks/${enc(name)}`), { method: 'DELETE' });
+
+// stackIconUrl is the URL of a stack's icon; hash (its `icon`) makes a new icon a new URL.
+export const stackIconUrl = (env: string, name: string, hash: string) =>
+  `/api/v1${envPath(env, `/stacks/${enc(name)}/icon`)}?v=${enc(hash)}`;
+
+// iconUpload is the request that sends an icon file as the body (the server reads what it
+// is from the bytes).
+const iconUpload = (file: Blob): RequestInit => ({
+  method: 'PUT',
+  body: file,
+  headers: { 'Content-Type': file.type || 'application/octet-stream' },
+});
+
+// setStackIcon uploads a PNG or SVG as a stack's icon and returns its hash.
+export const setStackIcon = (env: string, name: string, file: Blob) =>
+  apiFetch<{ icon: string }>(envPath(env, `/stacks/${enc(name)}/icon`), iconUpload(file));
+
+export const removeStackIcon = (env: string, name: string) =>
+  apiFetch<void>(envPath(env, `/stacks/${enc(name)}/icon`), { method: 'DELETE' });
 
 // upStack deploys a stack (pull also pulls newer images: an update) and calls onLine with
 // compose's output. It resolves with compose's exit code and throws an ApiError when the
@@ -1636,6 +1657,10 @@ export interface Deployment {
   // role is the caller's ('' for an admin who isn't a member); can what it may do.
   role: DeploymentRole | '';
   can: DeploymentAction[];
+  // icon is the hash of the deployment's icon, '' if none is set (deploymentIconUrl).
+  icon: string;
+  // stack_icon is the hash of its stack's icon, '' if none is set (deploymentStackIconUrl).
+  stack_icon: string;
 }
 
 export interface DeploymentInput {
@@ -1690,6 +1715,23 @@ export interface DeploymentRun {
 }
 
 const depPath = (name: string, rest = '') => `/deployments/${enc(name)}${rest}`;
+
+// deploymentIconUrl is the URL of a deployment's icon; hash (its `icon`) makes a new
+// icon a new URL.
+export const deploymentIconUrl = (name: string, hash: string) =>
+  `/api/v1${depPath(name, '/icon')}?v=${enc(hash)}`;
+
+// deploymentStackIconUrl is the URL of a deployment's stack's icon, which its members may
+// see though the stack itself is for admins.
+export const deploymentStackIconUrl = (name: string, hash: string) =>
+  `/api/v1${depPath(name, '/stack-icon')}?v=${enc(hash)}`;
+
+// setDeploymentIcon uploads a PNG or SVG as a deployment's icon and returns its hash.
+export const setDeploymentIcon = (name: string, file: Blob) =>
+  apiFetch<{ icon: string }>(depPath(name, '/icon'), iconUpload(file));
+
+export const removeDeploymentIcon = (name: string) =>
+  apiFetch<void>(depPath(name, '/icon'), { method: 'DELETE' });
 
 export const listDeployments = () => apiFetch<Deployment[]>('/deployments');
 export const getDeployment = (name: string) => apiFetch<Deployment>(depPath(name));
