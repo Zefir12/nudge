@@ -177,6 +177,7 @@ function editGit() {
         secret: '',
         known_hosts: g.known_hosts,
         poll_seconds: g.poll_seconds,
+        credential_id: g.credential_id ?? 0,
       }
     : emptyStackGit();
 }
@@ -407,6 +408,8 @@ function onRevert() {
         <form v-else class="files" @submit.prevent="onSaveGit">
           <StackGitForm
             v-model="gitForm"
+            :env="env"
+            :stack="id"
             :disabled="busy"
             :has-secret="stack.git && stack.git.auth !== 'none'"
           />

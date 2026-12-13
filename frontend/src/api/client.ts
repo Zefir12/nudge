@@ -1312,9 +1312,14 @@ export interface StackGit {
   last_error: string;
   checked_at?: string;
   pulled_at?: string;
+  // credential_id is the saved credential the stack uses (0: none); only its owner finds it
+  // in their listGitCredentials.
+  credential_id?: number;
 }
 
-// StackGitInput sets a stack's repository; a left-out secret keeps the stored one.
+// StackGitInput sets a stack's repository; a left-out secret keeps the stored one. A new
+// secret is saved to the user's account (as credential_name, by default the host and
+// username); credential_id picks a saved one instead.
 export interface StackGitInput {
   repo_url: string;
   ref: string;
@@ -1327,6 +1332,8 @@ export interface StackGitInput {
   secret?: string;
   known_hosts: string;
   poll_seconds: number;
+  credential_id?: number;
+  credential_name?: string;
 }
 
 export const emptyStackGit = (): StackGitInput => ({
@@ -1342,8 +1349,34 @@ export const emptyStackGit = (): StackGitInput => ({
   poll_seconds: 0,
 });
 
-// stackGitBody drops an empty secret, which means "keep the stored one".
-const stackGitBody = ({ secret, ...rest }: StackGitInput) => (secret ? { ...rest, secret } : rest);
+// stackGitBody drops an empty secret, which means "keep the stored one", and an unset
+// credential.
+const stackGitBody = ({ secret, credential_id, credential_name, ...rest }: StackGitInput) => ({
+  ...rest,
+  ...(secret ? { secret } : {}),
+  ...(credential_id ? { credential_id } : {}),
+  ...(secret && credential_name ? { credential_name } : {}),
+});
+
+// GitCredential is a token or SSH key the user saved from the git stack form; its secret
+// never comes back.
+export interface GitCredential {
+  id: number;
+  name: string;
+  auth: 'token' | 'ssh';
+  username: string;
+  created_at: string;
+}
+
+// listGitCredentials lists the user's own saved git credentials.
+export const listGitCredentials = () => apiFetch<GitCredential[]>('/git-credentials');
+// testStackGit tries a repository with the form's credential, saving nothing: the commit
+// its ref points at. stack is the stack being edited, whose stored credential it may use.
+export const testStackGit = (env: string, git: StackGitInput, stack?: string) =>
+  apiFetch<{ commit: string }>(
+    envPath(env, '/git/test'),
+    post({ ...stackGitBody(git), ...(stack ? { stack } : {}) }),
+  );
 
 export interface StackService {
   name: string;

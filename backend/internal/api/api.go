@@ -377,6 +377,8 @@ var routes = []route{
 	{"PUT /api/v1/environments/{env}/stacks/{id}/git", (*server).setStackGit},
 	{"DELETE /api/v1/environments/{env}/stacks/{id}/git", (*server).removeStackGit},
 	{"POST /api/v1/environments/{env}/stacks/{id}/git/pull", (*server).pullStackGit},
+	{"POST /api/v1/environments/{env}/git/test", (*server).testStackGit},
+	{"GET /api/v1/git-credentials", (*server).listGitCredentials},
 	{"GET /api/v1/environments/{env}/stacks/{id}/git/env-example", (*server).getStackEnvExample},
 	{"GET /api/v1/environments/{env}/stacks/{id}/icon", (*server).getStackIcon},
 	{"PUT /api/v1/environments/{env}/stacks/{id}/icon", (*server).setStackIcon},

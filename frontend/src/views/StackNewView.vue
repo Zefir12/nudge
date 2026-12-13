@@ -68,7 +68,7 @@ async function onCreate() {
       >
     </fieldset>
     <template v-if="source === 'git'">
-      <StackGitForm v-model="git" :disabled="saving" />
+      <StackGitForm v-model="git" :env="env" :disabled="saving" />
       <label class="field">
         <span>.env <span class="muted">(variables that stay here, such as secrets; optional)</span></span>
         <CodeEditor v-model="envFile" language="env" size="short" :disabled="saving" />

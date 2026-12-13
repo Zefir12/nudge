@@ -112,6 +112,8 @@ Cross-origin writes are refused with `403`: a `POST`/`PUT`/`PATCH`/`DELETE` must
 | PUT | `/api/v1/environments/{env}/stacks/{name}/git` | session | take the compose file from a repository and read it now; see Stacks from git |
 | DELETE | `/api/v1/environments/{env}/stacks/{name}/git` | session | detach from the repository, keeping the files; `204` |
 | POST | `/api/v1/environments/{env}/stacks/{name}/git/pull` | session | get the files from the repository and deploy them, output as JSON lines |
+| POST | `/api/v1/environments/{env}/git/test` | session | try a git source with a saved or entered credential, saving nothing → `{"commit"}`; see Stacks from git |
+| GET | `/api/v1/git-credentials` | session | the git tokens and keys the user saved, without secrets; see Stacks from git |
 | GET | `/api/v1/environments/{env}/stacks/{name}/git/env-example` | session | the repository's env example or env file (`env_example_path`, `env_path`, or else a `.env.example`) at the head of the ref, for the .env editor; see Stacks from git |
 | GET | `/api/v1/environments/{env}/stacks/{name}/icon` | session | the stack's icon (PNG or SVG), `404` if none is set; see Icons |
 | PUT | `/api/v1/environments/{env}/stacks/{name}/icon` | session | set the stack's icon: the file's bytes as the body → `{"icon": hash}`; see Icons |
@@ -1025,7 +1027,12 @@ stack, as on any stack (`./config` next to the compose file is not there).
   - `auth`: `none` (default), `token` (HTTPS; `username` defaults to `git`) or `ssh`.
   - `secret`: the token, or an unencrypted PEM private key. Stored sealed and never
     answered. Left out on `PUT`, the stored one stays as long as `repo_url`, `auth`,
-    `username` and `known_hosts` don't change; otherwise `400`.
+    `username` and `known_hosts` don't change; otherwise `400`. A new `secret` is also
+    saved to the user's account as a credential (only once the source is saved), named
+    `credential_name` or, by default, the host and username.
+  - `credential_id`: instead of `secret`, one of the user's saved credentials (its kind
+    must be `auth`; its username replaces `username`). Someone else's or an unknown one is
+    `400`, except the one the stack already uses, kept like a stored secret.
   - `known_hosts`: required for `ssh`, the output of `ssh-keyscan`. Nothing else is trusted.
   - `poll_seconds`: 0 (off, default), or 60 to 86400. See below.
 
@@ -1033,6 +1040,14 @@ stack, as on any stack (`./config` next to the compose file is not there).
   or lacks the file (a clone may take 256 MiB and 2 minutes, and no object in it may inflate past 128 MiB; it may hold at most 200k objects). The remote's words are only logged.
 - `GET .../stacks/{name}` adds `git`: the fields above without `secret`, plus `commit`,
   `last_error`, `checked_at` and `pulled_at`. `commit` is the commit of the stack's files.
+  `credential_id` is the saved credential the source uses (0 if none, or once its owner is
+  removed: the stack keeps its own sealed copy of the secret).
+- **Saved credentials.** `GET /api/v1/git-credentials` lists the caller's own:
+  `[{"id", "name", "auth", "username", "created_at"}]`, newest first; nobody else sees them.
+  `POST /api/v1/environments/{env}/git/test` takes the `git` fields (`compose_path` may be
+  left out) plus an optional `stack`, an existing stack whose stored secret may be kept,
+  and asks the repository for the ref's commit, ls-remote style → `{"commit"}`; `400`/`502`
+  as above. Nothing is saved, not even a new `secret`.
 - `PUT .../stacks/{name}` on such a stack answers `409` if `compose` differs; `env` can
   still be edited.
 - **Deploying.** `POST .../git/pull`, a stack webhook (`POST /api/v1/hooks/{id}`) and a
