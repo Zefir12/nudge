@@ -596,3 +596,38 @@ func TestStackEnvExamplePath(t *testing.T) {
 		t.Fatalf("bad path = %d %s", c, out)
 	}
 }
+
+func TestGitCredentialsAndTest(t *testing.T) {
+	t.Parallel()
+	gt := newGitStackTest(t)
+	rec := do(t, gt.h, request{method: "GET", path: "/api/v1/git-credentials", cookie: gt.cookie})
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("credentials = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(t, gt.h, request{method: "GET", path: "/api/v1/git-credentials"}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("credentials without a session = %d", rec.Code)
+	}
+	path := fmt.Sprintf("/api/v1/environments/%d/git/test", gt.ids["local"])
+	tests := []struct {
+		name, body string
+		code       int
+		want       string
+	}{
+		{"reads the ref", fmt.Sprintf(`{"repo_url":%q}`, gt.repo.URL), 200, gt.first},
+		{"existing stack", fmt.Sprintf(`{"repo_url":%q,"stack":"web","compose_path":"compose.yaml"}`, gt.repo.URL), 200, gt.first},
+		{"missing repo", `{"repo_url":"file:///no/such/repo"}`, 502, "not found"},
+		{"unknown credential", `{"repo_url":"https://git.example.com/a.git","auth":"token","credential_id":99}`, 400, "saved credential was not found"},
+		{"nothing to log in with", `{"repo_url":"https://git.example.com/a.git","auth":"token"}`, 400, "enter the token or key"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := do(t, gt.h, request{method: "POST", path: path, body: tt.body, cookie: gt.cookie})
+			if rec.Code != tt.code || !strings.Contains(rec.Body.String(), tt.want) {
+				t.Fatalf("= %d %s, want %d %q", rec.Code, rec.Body, tt.code, tt.want)
+			}
+		})
+	}
+	if got := gt.get(t); got.Git.CredentialID != 0 {
+		t.Fatalf("credential of a public repository = %d", got.Git.CredentialID)
+	}
+}

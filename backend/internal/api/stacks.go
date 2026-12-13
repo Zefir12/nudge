@@ -339,7 +339,7 @@ func (s *server) createStack(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var err error
-		src, err = s.gitStacks.Prepare(r.Context(), env.ID, req.Name, req.Git.input())
+		src, err = s.gitStacks.Prepare(r.Context(), env.ID, req.Name, req.Git.input(r))
 		if err != nil {
 			s.gitInputError(w, "create stack", err)
 			return

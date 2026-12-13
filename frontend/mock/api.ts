@@ -952,6 +952,27 @@ const routes: Route[] = [
     }),
   ],
   ['POST', /^\/stacks\/check$/, () => ({ errors: [] })],
+  [
+    'GET',
+    /^\/git-credentials$/,
+    () => [
+      {
+        id: 2,
+        name: 'git.example.com deploy',
+        auth: 'token',
+        username: 'deploy',
+        created_at: '2026-12-01T12:00:00Z',
+      },
+      {
+        id: 1,
+        name: 'git.example.com git',
+        auth: 'ssh',
+        username: 'git',
+        created_at: '2026-11-20T12:00:00Z',
+      },
+    ],
+  ],
+  ['POST', new RegExp(`^${envRe}/git/test$`), () => ({ commit: '3f2a9c1d8e7b6a5f4e3d2c1b0a9f8e7d6c5b4a39' })],
   ['GET', new RegExp(`^${envRe}/stats$`), withEnv((env) => usage(env))],
   ['GET', new RegExp(`^${envRe}/metrics$`), withEnv((env, _m, _b, url) => history(env, url))],
   ['GET', new RegExp(`^${envRe}/activity$`), withEnv((env, _m, _b, url) => activity(env, url))],
