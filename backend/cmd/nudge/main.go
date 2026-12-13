@@ -140,12 +140,12 @@ func serve(ctx context.Context, cfg config.Server, log *slog.Logger) (err error)
 			return err
 		}
 	}
-	// Not cancelled by a signal: migrations are short, and a signal during startup should
-	// still end in a clean shutdown below rather than a failed start. The timeout bounds
-	// a database locked by another process.
-	openCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	st, err := store.Open(openCtx, cfg.DataDir)
-	cancel()
+	// Not cancelled by a signal: a signal during startup should still end in a clean
+	// shutdown below rather than a failed start. No deadline either: SQLite's busy
+	// timeout (internal/store) already bounds the wait for a database locked by another
+	// process, and a deadline would also count the migrations' own work, failing the
+	// start halfway on a slow or loaded machine (like metrics.Open below).
+	st, err := store.Open(context.WithoutCancel(ctx), cfg.DataDir)
 	if err != nil {
 		return err
 	}
