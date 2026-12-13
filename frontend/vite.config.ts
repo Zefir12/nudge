@@ -31,6 +31,8 @@ export default defineConfig({
     // each test 10x, past the 5s timeout. Two workers keep every test near its local time.
     maxWorkers: process.env.CI ? 2 : undefined,
     include: ['src/**/*.test.ts'],
+    // Settles every router navigation before the test ends (see the file).
+    setupFiles: ['src/test-setup.ts'],
   },
   lint: {
     ignorePatterns: ['dist/**', 'node_modules/**'],

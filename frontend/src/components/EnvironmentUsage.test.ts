@@ -36,13 +36,8 @@ const body = (containers: ContainerUsage[], skipped = 0) => ({
   },
 });
 
-// Waits for the router's initial navigation, which would otherwise settle after the test.
-const mountUsage = async (env = '1') => {
-  const router = createAppRouter(createMemoryHistory());
-  const wrapper = mount(EnvironmentUsage, { props: { env }, global: { plugins: [router] } });
-  await router.isReady().catch(() => {}); // the guard aborts it: no session stubs
-  return wrapper;
-};
+const mountUsage = (env = '1') =>
+  mount(EnvironmentUsage, { props: { env }, global: { plugins: [createAppRouter(createMemoryHistory())] } });
 
 let sockets: FakeWebSocket[];
 
@@ -60,7 +55,7 @@ afterEach(() => {
 describe('EnvironmentUsage', () => {
   it('shows totals and running containers, updated by each live sample', async () => {
     const fetch = stubApi({});
-    const wrapper = await mountUsage();
+    const wrapper = mountUsage();
     expect(sockets[0]!.url).toMatch(/\/environments\/1\/metrics\/live$/);
     expect(wrapper.text()).toContain('Sampling running containers');
     sockets[0]!.message(body([usage('db', 50), usage('web', 180)]));
@@ -85,7 +80,7 @@ describe('EnvironmentUsage', () => {
 
   it('shows the busiest containers until all are asked for', async () => {
     const cpu = [5, 90, 1, 40, 70, 3, 60];
-    const wrapper = await mountUsage();
+    const wrapper = mountUsage();
     sockets[0]!.message(body(cpu.map((c, i) => usage(`c${i}`, c))));
     await flushPromises();
     const names = () => wrapper.findAll('tbody tr a').map((a) => a.text());
@@ -100,7 +95,7 @@ describe('EnvironmentUsage', () => {
 
   it('asks for one overview when the stream fails before a sample', async () => {
     const fetch = stubApi({ 'GET /environments/1/stats': { body: body([usage('db', 50)]) } });
-    const wrapper = await mountUsage();
+    const wrapper = mountUsage();
     sockets[0]!.onclose?.();
     await flushPromises();
     expect(wrapper.find('.totals').text()).toContain('150.0% CPU');
@@ -113,7 +108,7 @@ describe('EnvironmentUsage', () => {
 
   it('says when nothing runs and shows errors', async () => {
     stubApi({ 'GET /environments/2/stats': { status: 503, body: { error: 'the environment is offline' } } });
-    const wrapper = await mountUsage();
+    const wrapper = mountUsage();
     sockets[0]!.message(body([], 2));
     await flushPromises();
     expect(wrapper.text()).toContain('2 running containers could not be sampled.');
