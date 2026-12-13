@@ -79,9 +79,43 @@ func fakeDocker(t *testing.T, dir string) string {
 	return "unix://" + path
 }
 
+// waitTimeout bounds every wait for the server and agent to reach a state. CI runs
+// go test -race next to the lint and web jobs on a shared runner, where this test has
+// spent 45 s before the agent even dialed; the waits poll, so passing runs don't pay it.
+const waitTimeout = time.Minute
+
+// testLog is a logger that writes to t's log until the test's last cleanup, so a failure
+// shows what the server and agent saw (a connection error, a refused enroll).
+func testLog(t *testing.T) *slog.Logger {
+	t.Helper()
+	w := &testWriter{t: t}
+	// Registered first, so it runs last: nothing may call t.Log after the test ends.
+	t.Cleanup(func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.done = true
+	})
+	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelInfo}))
+}
+
+type testWriter struct {
+	mu   sync.Mutex
+	t    *testing.T
+	done bool
+}
+
+func (w *testWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.done {
+		w.t.Log(strings.TrimSuffix(string(p), "\n"))
+	}
+	return len(p), nil
+}
+
 // newServer wires the server like `nudge serve` and serves it on httptest. Its local
 // environment points at a socket nobody listens on, so only the agent environment exists.
-func newServer(t *testing.T) *httptest.Server {
+func newServer(t *testing.T, log *slog.Logger) *httptest.Server {
 	t.Helper()
 	ctx := t.Context()
 	dir := t.TempDir()
@@ -102,7 +136,7 @@ func newServer(t *testing.T) *httptest.Server {
 	if _, err := envs.EnsureLocal(ctx); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(api.New(api.Options{Log: slog.New(slog.DiscardHandler), Auth: authSvc, Envs: envs, Audit: audit.New(audit.Options{DB: st.DB()}), Web: http.NotFoundHandler()}))
+	srv := httptest.NewServer(api.New(api.Options{Log: log.With("side", "server"), Auth: authSvc, Envs: envs, Audit: audit.New(audit.Options{DB: st.DB()}), Web: http.NotFoundHandler()}))
 	t.Cleanup(srv.Close)
 	return srv
 }
@@ -226,10 +260,10 @@ func (instantClock) After(time.Duration) <-chan time.Time {
 	return ch
 }
 
-// eventually polls cond until it holds or 5 s pass.
+// eventually polls cond until it holds or waitTimeout passes.
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitTimeout)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
@@ -252,7 +286,8 @@ type environment struct {
 
 func TestServerAndAgent(t *testing.T) {
 	t.Parallel()
-	srv := newServer(t)
+	log := testLog(t)
+	srv := newServer(t, log)
 	admin := setup(t, srv.URL)
 
 	var created environment
@@ -285,6 +320,7 @@ func TestServerAndAgent(t *testing.T) {
 		HTTPClient: &http.Client{Transport: &http.Transport{DialContext: cs.dial}},
 		Clock:      instantClock{},
 		Jitter:     func(int64) int64 { return 0 },
+		Log:        log.With("side", "agent"),
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	// runErr is set before done closes.
@@ -298,7 +334,7 @@ func TestServerAndAgent(t *testing.T) {
 		cancel()
 		select {
 		case <-done:
-		case <-time.After(5 * time.Second):
+		case <-time.After(waitTimeout):
 			t.Error("agent did not stop")
 		}
 	})
@@ -353,7 +389,7 @@ func TestServerAndAgent(t *testing.T) {
 		if !errors.As(runErr, &fatal) {
 			t.Fatalf("agent after revoke: %v, want a FatalError", runErr)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitTimeout):
 		t.Fatal("the agent kept running after its credentials were revoked")
 	}
 	eventually(t, "the environment to go offline", func() bool { return !online() })
