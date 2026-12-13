@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -629,5 +630,35 @@ func TestGitCredentialsAndTest(t *testing.T) {
 	}
 	if got := gt.get(t); got.Git.CredentialID != 0 {
 		t.Fatalf("credential of a public repository = %d", got.Git.CredentialID)
+	}
+}
+
+func TestScanStackGit(t *testing.T) {
+	t.Parallel()
+	gt := newGitStackTest(t)
+	path := fmt.Sprintf("/api/v1/environments/%d/git/scan", gt.ids["local"])
+	rec := do(t, gt.h, request{method: "POST", path: path, body: fmt.Sprintf(`{"repo_url":%q}`, gt.repo.URL), cookie: gt.cookie})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("scan = %d %s", rec.Code, rec.Body)
+	}
+	var got struct {
+		Commit        string   `json:"commit"`
+		DefaultBranch string   `json:"default_branch"`
+		Branches      []string `json:"branches"`
+		ComposeFiles  []string `json:"compose_files"`
+		EnvFiles      []string `json:"env_files"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Commit == "" || got.DefaultBranch != "main" || !slices.Equal(got.ComposeFiles, []string{"compose.yaml"}) ||
+		!slices.Equal(got.EnvFiles, []string{"app.env"}) || !slices.Contains(got.Branches, "main") {
+		t.Fatalf("scan = %s", rec.Body)
+	}
+	if rec := do(t, gt.h, request{method: "POST", path: path, body: `{"repo_url":"file:///no/such/repo"}`, cookie: gt.cookie}); rec.Code != http.StatusBadGateway {
+		t.Fatalf("missing repo = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(t, gt.h, request{method: "POST", path: path, body: fmt.Sprintf(`{"repo_url":%q}`, gt.repo.URL)}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("without a session = %d", rec.Code)
 	}
 }

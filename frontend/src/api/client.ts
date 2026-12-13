@@ -1339,7 +1339,7 @@ export interface StackGitInput {
 export const emptyStackGit = (): StackGitInput => ({
   repo_url: '',
   ref: '',
-  compose_path: 'compose.yaml',
+  compose_path: '',
   env_path: '',
   env_example_path: '',
   auth: 'none',
@@ -1377,6 +1377,24 @@ export const testStackGit = (env: string, git: StackGitInput, stack?: string) =>
     envPath(env, '/git/test'),
     post({ ...stackGitBody(git), ...(stack ? { stack } : {}) }),
   );
+
+// GitScan is what a repository offers the git stack form: its branches and tags, and the
+// compose and env files at the head of ref (the default branch when none was asked).
+export interface GitScan {
+  commit: string;
+  ref: string;
+  default_branch: string;
+  branches: string[];
+  tags: string[];
+  compose_files: string[];
+  env_files: string[];
+  truncated: boolean;
+}
+
+// scanStackGit reads a repository with the form's credential, saving nothing, and lists
+// what the form's second step offers.
+export const scanStackGit = (env: string, git: StackGitInput, stack?: string) =>
+  apiFetch<GitScan>(envPath(env, '/git/scan'), post({ ...stackGitBody(git), ...(stack ? { stack } : {}) }));
 
 export interface StackService {
   name: string;
