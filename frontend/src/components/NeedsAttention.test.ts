@@ -43,16 +43,11 @@ const update = (img: string, status: ImageUpdate['status']): ImageUpdate => ({
   checked_at: '2026-10-24T12:00:00Z',
 });
 
-// Waits for the router's initial navigation, which would otherwise settle after the test.
-const mountPanel = async () => {
-  const router = createAppRouter(createMemoryHistory());
-  const wrapper = mount(NeedsAttention, {
+const mountPanel = () =>
+  mount(NeedsAttention, {
     props: { env: '1' },
-    global: { plugins: [router] },
+    global: { plugins: [createAppRouter(createMemoryHistory())] },
   });
-  await router.isReady().catch(() => {}); // the guard aborts it: no session stubs
-  return wrapper;
-};
 
 let sockets: FakeWebSocket[];
 
@@ -82,7 +77,7 @@ describe('NeedsAttention', () => {
       },
       'GET /environments/1/updates': { body: [update('web:1', 'available'), update('nginx:1', 'current')] },
     });
-    const wrapper = await mountPanel();
+    const wrapper = mountPanel();
     await flushPromises();
 
     const updates = wrapper.find('.updates');
@@ -106,7 +101,7 @@ describe('NeedsAttention', () => {
       'GET /environments/1/images': { body: [image('z', false)] },
       'GET /environments/1/updates': { status: 500, body: { error: 'internal error' } },
     });
-    const wrapper = await mountPanel();
+    const wrapper = mountPanel();
     await flushPromises();
     expect(wrapper.text()).toContain('Nothing needs attention.');
     expect(wrapper.find('[role=alert]').exists()).toBe(false);
@@ -119,7 +114,7 @@ describe('NeedsAttention', () => {
       'GET /environments/1/images': { body: [] },
       'GET /environments/1/updates': { body: [] },
     });
-    await mountPanel();
+    mountPanel();
     await flushPromises();
     const calls = () => fetch.mock.calls.filter(([url]) => url.endsWith('/containers')).length;
     expect(calls()).toBe(1);
@@ -135,7 +130,7 @@ describe('NeedsAttention', () => {
       'GET /environments/1/images': { body: [] },
       'GET /environments/1/updates': { body: [] },
     });
-    const wrapper = await mountPanel();
+    const wrapper = mountPanel();
     await flushPromises();
     expect(wrapper.find('[role=alert]').text()).toBe('the environment is offline');
   });
