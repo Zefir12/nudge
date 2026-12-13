@@ -15,8 +15,13 @@ const event = (action: string, name: string, type = 'container'): DockerEvent =>
   name,
 });
 
-const mountPanel = () =>
-  mount(RecentEvents, { props: { env: '1' }, global: { plugins: [createAppRouter(createMemoryHistory())] } });
+// Waits for the router's initial navigation, which would otherwise settle after the test.
+const mountPanel = async () => {
+  const router = createAppRouter(createMemoryHistory());
+  const wrapper = mount(RecentEvents, { props: { env: '1' }, global: { plugins: [router] } });
+  await router.isReady().catch(() => {}); // the guard aborts it: no session stubs
+  return wrapper;
+};
 
 let sockets: FakeWebSocket[];
 
@@ -30,7 +35,7 @@ afterEach(() => {
 
 describe('RecentEvents', () => {
   it('shows the latest events, newest first, without exec events', async () => {
-    const wrapper = mountPanel();
+    const wrapper = await mountPanel();
     expect(wrapper.text()).toContain('No events since the page was opened.');
     expect(wrapper.find('a.all').attributes('href')).toBe('/env/1/events');
 
@@ -46,7 +51,7 @@ describe('RecentEvents', () => {
   });
 
   it('keeps only the last few', async () => {
-    const wrapper = mountPanel();
+    const wrapper = await mountPanel();
     for (let i = 0; i < 12; i++) sockets[0]!.message(event('start', `c${i}`));
     await flushPromises();
     const names = wrapper.findAll('li a').map((a) => a.text());

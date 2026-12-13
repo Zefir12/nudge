@@ -32,6 +32,9 @@ afterEach(() => {
 async function mountTile(env: Environment) {
   const router = createAppRouter(createMemoryHistory());
   const wrapper = mount(EnvironmentTile, { props: { env }, global: { plugins: [router] } });
+  // Installing the router starts its initial navigation; wait for it so it can't settle
+  // after the test environment is torn down (an unhandled rejection that fails the run).
+  await router.isReady().catch(() => {}); // the guard aborts it: no session stubs
   await flushPromises();
   return Object.assign(wrapper, { router });
 }
@@ -231,7 +234,8 @@ describe('EnvironmentTile', () => {
     currentUser.value = admin;
     stubApi({ 'GET /environments/3': { body: { ...base, docker } } });
     const wrapper = await mountTile(base);
-    const push = vi.spyOn(wrapper.router, 'push');
+    // Stubbed: a real push would lazy-load the dashboard after the test ends.
+    const push = vi.spyOn(wrapper.router, 'push').mockResolvedValue(undefined);
     await wrapper.find('.gear').trigger('click');
     expect(push).not.toHaveBeenCalled();
     // A click in the settings dialog stays there.
