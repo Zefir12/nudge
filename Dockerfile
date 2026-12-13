@@ -21,7 +21,7 @@ RUN npx vp build
 # which fails on a newer compose-bin release or an advisory against this one.
 FROM docker/compose-bin:v5.8.1@sha256:37ba7d58d1177e10aa5a1bd0053aab6b8c4e09f20f24f5f27b5684bd430164cb AS compose
 
-FROM golang:1.27.4@sha256:205c7636d74e0ffbe3d007162df7d74f859f5a8c8322dfb9f907977686c126cf AS gobase
+FROM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS gobase
 
 WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
