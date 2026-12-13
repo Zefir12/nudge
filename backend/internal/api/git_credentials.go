@@ -76,3 +76,45 @@ func (s *server) testStackGit(w http.ResponseWriter, r *http.Request) {
 	}
 	s.writeJSON(w, http.StatusOK, gitTestResponse{Commit: commit})
 }
+
+// gitScanResponse is what a repository offers the git stack form's second step.
+type gitScanResponse struct {
+	Commit        string   `json:"commit"`
+	Ref           string   `json:"ref"`
+	DefaultBranch string   `json:"default_branch"`
+	Branches      []string `json:"branches"`
+	Tags          []string `json:"tags"`
+	ComposeFiles  []string `json:"compose_files"`
+	EnvFiles      []string `json:"env_files"`
+	Truncated     bool     `json:"truncated"`
+}
+
+// scanStackGit lists a git source's branches and tags and the compose and env files at the
+// head of its ref (the default branch if empty), for the form to offer. Nothing is stored.
+func (s *server) scanStackGit(w http.ResponseWriter, r *http.Request) {
+	var req gitTestRequest
+	if !s.decodeJSON(w, r, &req) {
+		return
+	}
+	if s.gitStacks == nil {
+		s.writeError(w, http.StatusServiceUnavailable, "git stacks are not available")
+		return
+	}
+	env, _, ok := s.environment(w, r)
+	if !ok {
+		return
+	}
+	in := req.input(r)
+	if in.ComposePath == "" {
+		in.ComposePath = "compose.yaml" // not read by a scan
+	}
+	sc, err := s.gitStacks.Scan(r.Context(), env.ID, req.Stack, in)
+	if err != nil {
+		s.gitInputError(w, "scan git source", err)
+		return
+	}
+	s.writeJSON(w, http.StatusOK, gitScanResponse{
+		Commit: sc.Commit, Ref: sc.Ref, DefaultBranch: sc.DefaultBranch, Branches: sc.Branches, Tags: sc.Tags,
+		ComposeFiles: sc.ComposeFiles, EnvFiles: sc.EnvFiles, Truncated: sc.Truncated,
+	})
+}

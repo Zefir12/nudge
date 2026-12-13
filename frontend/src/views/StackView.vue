@@ -161,9 +161,11 @@ const onPull = () =>
 
 // gitForm is the source being edited, null when the form is closed.
 const gitForm = ref<StackGitInput | null>(null);
+const gitStep = ref<1 | 2>(1);
 const gitError = ref('');
 function editGit() {
   gitError.value = '';
+  gitStep.value = 1;
   const g = stack.value?.git;
   gitForm.value = g
     ? {
@@ -408,6 +410,7 @@ function onRevert() {
         <form v-else class="files" @submit.prevent="onSaveGit">
           <StackGitForm
             v-model="gitForm"
+            v-model:step="gitStep"
             :env="env"
             :stack="id"
             :disabled="busy"
@@ -415,7 +418,9 @@ function onRevert() {
           />
           <p v-if="gitError" class="error" role="alert">{{ gitError }}</p>
           <div class="actions">
-            <button type="submit" class="primary" :disabled="busy">Save and read the files</button>
+            <button type="submit" class="primary" :disabled="busy || gitStep !== 2">
+              Save and read the files
+            </button>
             <button type="button" :disabled="busy" @click="gitForm = null">Cancel</button>
             <span class="muted">The running stack changes at its next deploy.</span>
           </div>

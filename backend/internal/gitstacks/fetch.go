@@ -152,39 +152,12 @@ func (s *Service) Fetch(ctx context.Context, src Source) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if err := os.MkdirAll(s.tempDir, 0o700); err != nil {
-		return Result{}, fmt.Errorf("create stacks directory: %w", err)
-	}
-	dir, err := os.MkdirTemp(s.tempDir, tempPattern)
+	commit, done, err := s.clone(ctx, src, auth, ref)
 	if err != nil {
-		return Result{}, fmt.Errorf("create clone directory: %w", err)
+		return Result{}, err
 	}
-	defer func() {
-		if err := os.RemoveAll(dir); err != nil { // #nosec G703 -- our own temporary directory
-			s.log.Warn("remove clone", "err", err)
-		}
-	}()
-	limit := &limitFS{Filesystem: osfs.New(dir), ctx: ctx, left: new(atomic.Int64)}
-	limit.left.Store(s.maxClone)
-	storage := &checkedStorage{
-		Storage:   filesystem.NewStorage(limit, cache.NewObjectLRU(objectCache)),
-		maxObject: s.maxObject, maxObjects: s.maxObjs,
-	}
-	repo, err := git.CloneContext(ctx, storage, nil, &git.CloneOptions{
-		URL: src.RepoURL, Auth: auth, ReferenceName: ref, SingleBranch: true, Depth: 1, Tags: git.NoTags, NoCheckout: true,
-	})
-	if err != nil {
-		return Result{}, fetchError(err)
-	}
-	hash, err := repo.ResolveRevision(plumbing.Revision(ref))
-	if err != nil {
-		return Result{}, fetchError(err)
-	}
-	commit, err := repo.CommitObject(*hash)
-	if err != nil {
-		return Result{}, fetchError(err)
-	}
-	res := Result{Commit: hash.String()}
+	defer done()
+	res := Result{Commit: commit.Hash.String()}
 	if res.Compose, err = readFile(commit, src.ComposePath); err != nil {
 		return Result{}, err
 	}
@@ -214,6 +187,47 @@ func (s *Service) Fetch(ctx context.Context, src Source) (Result, error) {
 		}
 	}
 	return res, nil
+}
+
+// clone makes a bounded shallow clone of ref without a work tree and returns its commit;
+// done removes the clone again.
+func (s *Service) clone(ctx context.Context, src Source, auth transport.AuthMethod, ref plumbing.ReferenceName) (*object.Commit, func(), error) {
+	if err := os.MkdirAll(s.tempDir, 0o700); err != nil {
+		return nil, nil, fmt.Errorf("create stacks directory: %w", err)
+	}
+	dir, err := os.MkdirTemp(s.tempDir, tempPattern)
+	if err != nil {
+		return nil, nil, fmt.Errorf("create clone directory: %w", err)
+	}
+	done := func() {
+		if err := os.RemoveAll(dir); err != nil { // #nosec G703 -- our own temporary directory
+			s.log.Warn("remove clone", "err", err)
+		}
+	}
+	limit := &limitFS{Filesystem: osfs.New(dir), ctx: ctx, left: new(atomic.Int64)}
+	limit.left.Store(s.maxClone)
+	storage := &checkedStorage{
+		Storage:   filesystem.NewStorage(limit, cache.NewObjectLRU(objectCache)),
+		maxObject: s.maxObject, maxObjects: s.maxObjs,
+	}
+	repo, err := git.CloneContext(ctx, storage, nil, &git.CloneOptions{
+		URL: src.RepoURL, Auth: auth, ReferenceName: ref, SingleBranch: true, Depth: 1, Tags: git.NoTags, NoCheckout: true,
+	})
+	if err != nil {
+		done()
+		return nil, nil, fetchError(err)
+	}
+	hash, err := repo.ResolveRevision(plumbing.Revision(ref))
+	if err != nil {
+		done()
+		return nil, nil, fetchError(err)
+	}
+	commit, err := repo.CommitObject(*hash)
+	if err != nil {
+		done()
+		return nil, nil, fetchError(err)
+	}
+	return commit, done, nil
 }
 
 // readFile reads a regular file of a commit, bounded.
@@ -253,15 +267,30 @@ func readFile(commit *object.Commit, name string) (string, error) {
 
 // resolve asks the remote what src's ref is: its full name and the commit it points at.
 func resolve(ctx context.Context, src Source, auth transport.AuthMethod) (plumbing.ReferenceName, string, error) {
+	byName, err := listRefs(ctx, src, auth)
+	if err != nil {
+		return "", "", err
+	}
+	return resolveIn(byName, src.Ref)
+}
+
+// listRefs asks the remote for its refs, ls-remote style, by name.
+func listRefs(ctx context.Context, src Source, auth transport.AuthMethod) (map[plumbing.ReferenceName]*plumbing.Reference, error) {
 	remote := git.NewRemote(memory.NewStorage(), &config.RemoteConfig{Name: "origin", URLs: []string{src.RepoURL}})
 	refs, err := remote.ListContext(ctx, &git.ListOptions{Auth: auth, PeelingOption: git.AppendPeeled})
 	if err != nil {
-		return "", "", fetchError(err)
+		return nil, fetchError(err)
 	}
 	byName := make(map[plumbing.ReferenceName]*plumbing.Reference, len(refs))
 	for _, r := range refs {
 		byName[r.Name()] = r
 	}
+	return byName, nil
+}
+
+// resolveIn finds ref (empty: the default branch) in the remote's refs: its full name and
+// the commit it points at.
+func resolveIn(byName map[plumbing.ReferenceName]*plumbing.Reference, ref string) (plumbing.ReferenceName, string, error) {
 	lookup := func(name plumbing.ReferenceName) (string, bool) {
 		if r, ok := byName[name+"^{}"]; ok { // an annotated tag's commit
 			return r.Hash().String(), true
@@ -272,7 +301,7 @@ func resolve(ctx context.Context, src Source, auth transport.AuthMethod) (plumbi
 		}
 		return r.Hash().String(), true
 	}
-	if src.Ref == "" {
+	if ref == "" {
 		head, ok := byName[plumbing.HEAD]
 		if !ok {
 			return "", "", &Error{Msg: "the repository has no default branch"}
@@ -285,12 +314,12 @@ func resolve(ctx context.Context, src Source, auth transport.AuthMethod) (plumbi
 		}
 		return plumbing.HEAD, head.Hash().String(), nil
 	}
-	for _, name := range []plumbing.ReferenceName{plumbing.NewBranchReferenceName(src.Ref), plumbing.NewTagReferenceName(src.Ref)} {
+	for _, name := range []plumbing.ReferenceName{plumbing.NewBranchReferenceName(ref), plumbing.NewTagReferenceName(ref)} {
 		if hash, ok := lookup(name); ok {
 			return name, hash, nil
 		}
 	}
-	return "", "", &Error{Msg: "the repository has no branch or tag " + src.Ref}
+	return "", "", &Error{Msg: "the repository has no branch or tag " + ref}
 }
 
 // auth opens src's secret into what go-git logs in with; nil for no login.

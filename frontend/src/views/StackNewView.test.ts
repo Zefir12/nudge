@@ -33,14 +33,36 @@ describe('StackNewView', () => {
         created = JSON.parse(init!.body as string);
         return { status: 201, body: {} };
       },
+      'GET /git-credentials': { body: [] },
+      'POST /environments/1/git/test': { body: { commit: 'abc' } },
+      'POST /environments/1/git/scan': {
+        body: {
+          commit: 'abc',
+          ref: 'main',
+          default_branch: 'main',
+          branches: ['main', 'develop'],
+          tags: [],
+          compose_files: ['compose.yaml'],
+          env_files: [],
+          truncated: false,
+        },
+      },
     });
     const { wrapper, router } = await mountView();
+    const button = (text: string) => wrapper.findAll('button').find((b) => b.text() === text)!;
     await wrapper.find('input').setValue('web');
     await wrapper.find('input[value="git"]').setValue(true);
     await wrapper.find('input[placeholder^="https://"]').setValue('https://git.example.com/me/app.git');
-    await wrapper.find('input[placeholder="main"]').setValue('develop');
     await wrapper.find('select').setValue('token');
     await wrapper.find('input[type="password"]').setValue('tok');
+    expect(button('Create').attributes('disabled')).toBeDefined(); // the files come in step 2
+    await button('Test').trigger('click');
+    await flushPromises();
+    await button('Next').trigger('click');
+    await flushPromises();
+    await wrapper.find('input[list$="-refs"]').setValue('develop');
+    await wrapper.find('input[list$="-compose"]').setValue('compose.yaml');
+    await flushPromises();
     await wrapper.find('form').trigger('submit');
     await flushPromises();
     expect(created).toEqual({

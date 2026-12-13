@@ -113,6 +113,7 @@ Cross-origin writes are refused with `403`: a `POST`/`PUT`/`PATCH`/`DELETE` must
 | DELETE | `/api/v1/environments/{env}/stacks/{name}/git` | session | detach from the repository, keeping the files; `204` |
 | POST | `/api/v1/environments/{env}/stacks/{name}/git/pull` | session | get the files from the repository and deploy them, output as JSON lines |
 | POST | `/api/v1/environments/{env}/git/test` | session | try a git source with a saved or entered credential, saving nothing → `{"commit"}`; see Stacks from git |
+| POST | `/api/v1/environments/{env}/git/scan` | session | a git source's branches, tags and compose/env files at the head of its ref, saving nothing; see Stacks from git |
 | GET | `/api/v1/git-credentials` | session | the git tokens and keys the user saved, without secrets; see Stacks from git |
 | GET | `/api/v1/environments/{env}/stacks/{name}/git/env-example` | session | the repository's env example or env file (`env_example_path`, `env_path`, or else a `.env.example`) at the head of the ref, for the .env editor; see Stacks from git |
 | GET | `/api/v1/environments/{env}/stacks/{name}/icon` | session | the stack's icon (PNG or SVG), `404` if none is set; see Icons |
@@ -1048,6 +1049,14 @@ stack, as on any stack (`./config` next to the compose file is not there).
   left out) plus an optional `stack`, an existing stack whose stored secret may be kept,
   and asks the repository for the ref's commit, ls-remote style → `{"commit"}`; `400`/`502`
   as above. Nothing is saved, not even a new `secret`.
+  `POST /api/v1/environments/{env}/git/scan` takes the same body, lists the repository's
+  refs and shallow-clones `ref` (empty: the default branch) to walk its whole tree →
+  `{"commit", "ref", "default_branch", "branches", "tags", "compose_files", "env_files",
+  "truncated"}`. Compose files are those named `compose.y*ml`, `compose-*.y*ml`,
+  `compose.*.y*ml` or `docker-compose*.y*ml`, env files `.env*`, `*.env` or
+  `*.env.example`, in any folder; each list stops at 1000 (`truncated`). The web UI's git
+  form offers them in its second step, after the repository and login (and Test); it fills
+  in only the default branch. `400`/`502` as above; nothing is saved.
 - `PUT .../stacks/{name}` on such a stack answers `409` if `compose` differs; `env` can
   still be edited.
 - **Deploying.** `POST .../git/pull`, a stack webhook (`POST /api/v1/hooks/{id}`) and a
