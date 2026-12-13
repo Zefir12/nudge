@@ -1,17 +1,25 @@
 # Runs the same checks as `make test lint` (backend/ and frontend/). The Makefile wraps the
 # tools in `docker run`, which the runner can't use (no Docker socket), so the jobs run
 # them directly in the same images the Makefile uses.
-# Go modules, Go's build cache and npm's download cache are kept in the runner's cache
-# (actions/cache), keyed on the lock files. Entries are scoped to the PR that saved them,
-# and ci doesn't run on develop, so a PR's first run starts cold and its later pushes reuse
-# them. An entry isn't updated once saved: the build cache holds the dependencies, which
-# is where most of the compile time goes, and our own packages are rebuilt each run.
+# Go modules, Go's build cache, golangci-lint's cache and npm's download cache are kept in
+# the runner's cache (actions/cache), keyed on the lock files. A PR's entries are scoped to
+# that PR, but every PR can read the ones saved on develop (the default branch), so ci also
+# runs on pushes to develop: that run seeds the caches and a PR's first run starts warm.
+# Without it every PR compiled all dependencies with -race and type-checked them for lint
+# from scratch, on the same runner host at once, which starved the tests' own timeouts.
+# An entry isn't updated once saved: the build cache holds the dependencies, which is where
+# most of the compile time goes, and our own packages are rebuilt each run.
+#
+# test, lint and web run in parallel on a shared runner host. go test -race holds the
+# timing-sensitive tests, so it gets every CPU; lint and the frontend tests take half each
+# so they don't starve it.
 name: ci
 
-# Pull requests, plus pushes to main as the release check.
+# Pull requests, pushes to develop (seeds the caches, see above) and pushes to main as the
+# release check.
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
   workflow_dispatch:
 
@@ -89,8 +97,9 @@ jobs:
             /root/.cache/golangci-lint
           key: go-lint-${{ hashFiles('backend/go.sum', 'backend/.golangci.yml') }}
 
+      # Half the CPUs: the test job runs alongside on the same host (see the top).
       - name: Lint
-        run: golangci-lint run ./...
+        run: golangci-lint run --concurrency "$(( ($(nproc) + 1) / 2 ))" ./...
 
   rules:
     name: rules (check-rules)
@@ -135,8 +144,9 @@ jobs:
       - name: Types
         run: npx vue-tsc --noEmit
 
+      # Half the CPUs for Vitest's workers, like lint (see the top).
       - name: Tests
-        run: npx vp test run
+        run: npx vp test run --maxWorkers=50%
 
       - name: Build
         run: npx vp build
