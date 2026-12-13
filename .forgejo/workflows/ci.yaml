@@ -25,7 +25,7 @@ jobs:
     runs-on: docker
     timeout-minutes: 10
     container:
-      image: golang:1.27.4 # keep in sync with backend/go.mod, Dockerfile and the Makefile
+      image: golang:1.27.5 # keep in sync with backend/go.mod, Dockerfile and the Makefile
     defaults:
       run:
         working-directory: backend

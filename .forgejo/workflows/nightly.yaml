@@ -14,7 +14,7 @@ jobs:
     runs-on: docker
     timeout-minutes: 15
     container:
-      image: golang:1.27.4 # keep in sync with backend/go.mod, Dockerfile and the Makefile
+      image: golang:1.27.5 # keep in sync with backend/go.mod, Dockerfile and the Makefile
     defaults:
       run:
         working-directory: backend
@@ -59,7 +59,7 @@ jobs:
     runs-on: docker
     timeout-minutes: 5
     container:
-      image: golang:1.27.4 # only for sh and curl; same image as vuln, so nothing extra to pull
+      image: golang:1.27.5 # only for sh and curl; same image as vuln, so nothing extra to pull
     steps:
       # The Go image has no Node, which JavaScript actions such as checkout need.
       - name: Install Node for actions
@@ -78,7 +78,7 @@ jobs:
     if: always()
     timeout-minutes: 5
     container:
-      image: golang:1.27.4 # only for curl; same image as vuln, so nothing extra to pull
+      image: golang:1.27.5 # only for curl; same image as vuln, so nothing extra to pull
     steps:
       - name: Notify Discord
         env:
