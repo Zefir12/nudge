@@ -1,17 +1,34 @@
 # Live handoff coordinator
 
-This internal deployments package supports one Nudge server and one Service
-instance. It has no public endpoint or startup worker yet. Existing deployments
-still update in place. A future caller must authorize the deployment, exclude
-ordinary deploys and stack edits, provision a healthy passive target, and
-supply an authenticated adapter for both releases and their route.
+Administrators can start a local blue/green rollout from the
+[deployment API](api.md#bluegreen-rollouts). Use a dedicated single-service
+application that implements the private protocol below. This workflow assumes
+one Nudge server. Existing CI pipelines continue to use in-place deployments
+until a stack is managed by a rollout.
 
-Call StartHandoff with immutable release identifiers and a bounded context.
-Before allowing deploys after startup, enumerate PendingHandoffs and call
-ResumeHandoff with each deployment ID and handoff ID. Also reconcile after
-timeouts and storage errors. Use a fresh bounded context on each retry.
-Only the terminal phase active means success. A recovered abort can return
-aborted with no error. Keep both releases until a terminal phase is confirmed.
+The worker scans pending plans every five seconds, including after a restart.
+It stores each plan and its control credentials sealed with the server key.
+An interrupted candidate startup stops for manual inspection. Handoffs resume
+from the journal for the same unique candidate. The worker checks activity
+until idle or deadline, verifies the active route again and removes the
+pinned old container. A failed or aborted candidate remains available for
+inspection and manual cleanup. A stuck activation or restore needs operator
+attention if connectivity or ownership cannot be confirmed.
+
+Use one concrete domain on an existing linked NPM host. Serve an uncached
+GET at `/.well-known/nudge-release` through HTTPS on that domain, returning
+HTTP 200 and `X-Nudge-Release` with the immutable release ID. It must work
+while frozen and passive, without redirects or credentials from the Nudge
+host. Keep control endpoints private. The public probe sends no tokens.
+Give the candidate its generated ID through Compose interpolation, for example
+`NUDGE_RELEASE_ID: "${COMPOSE_PROJECT_NAME}"`. Provide private TLS, tokens
+and authenticated peer discovery separately. The rollout form supplies
+Nudge's client credentials and does not inject credentials into containers.
+
+Use the rollout endpoint for subsequent releases. Managed stacks reject
+ordinary stack changes, including in-place CI runs. Direct Docker operations
+and external NPM edits can still interfere. Do not mix those operations
+with a rollout. Keep the original deployment and stack until decommissioning.
 
 ## Adapter contract
 
@@ -48,7 +65,7 @@ only in-memory copy.
 
 `stacks.Local.ProvisionCandidate` is an internal building block. It accepts a
 dedicated application Compose definition and returns the project and service
-names. No deployment automatically invokes it yet. Use a single local runner,
+names. Use a single local runner,
 a trusted definition and a deadline on the caller's context for the entire
 operation, including image pulls. Exclude concurrent edits and ordinary stack
 operations on the candidate. Remote agents are outside this first version.
@@ -92,7 +109,7 @@ The optional internal adapter supports one enabled proxy host linked to the
 deployment's environment, stack and logical service. Both releases must use
 the same upstream scheme and port. Hosts with cache enabled, custom locations
 or advanced directives are unsupported because those settings can bypass the
-selected upstream. No public deployment action uses this adapter yet.
+selected upstream.
 
 1. Select an existing trusted user-defined Docker network shared with NPM.
    Call `Local.ProvisionRoutedCandidate` with that network. An empty network
@@ -106,7 +123,7 @@ selected upstream. No public deployment action uses this adapter yet.
    original stack service link, source release ID, candidate project and the
    approved live host in an immutable HandoffRoute. Keep the same plan for
    recovery. The handoff journal itself stores only release IDs and phase
-   metadata. The future caller must persist the plan separately.
+   metadata. The rollout worker saves the plan separately.
 3. Wrap the application step with `npm.Service.WithRoute`. Supply a probe
    that sends an uncached request through the real proxy and checks the
    expected release ID while the application is still passive or frozen.
@@ -130,8 +147,7 @@ the NPM update response.
 
 `lifecycle.New` builds an outbound application step for `npm.Service.WithRoute`.
 These are private endpoints implemented by each participating application.
-Nudge does not expose them on its management API. The adapter has no live
-deployment caller yet.
+Nudge does not expose them on its management API.
 
 Provide two distinct trusted HTTPS origins without a path, query, user info
 or fragment, separate bearer tokens, the immutable release IDs, deployment

@@ -30,12 +30,25 @@ func (l *Local) ProvisionCandidate(ctx context.Context, f Files, opts UpOptions,
 // ProvisionRoutedCandidate optionally adds the candidate to an existing,
 // operator-selected proxy network. The application cannot choose its alias.
 func (l *Local) ProvisionRoutedCandidate(ctx context.Context, f Files, opts UpOptions, network string, out func(Line)) (Candidate, error) {
+	return l.StartCandidate(ctx, CandidateName(), f, opts, network, out)
+}
+
+// CandidateName reserves a random identity for the caller to journal before up.
+func CandidateName() string {
+	var id [16]byte
+	rand.Read(id[:])
+	return "nudge-release-" + hex.EncodeToString(id[:])
+}
+
+// StartCandidate creates a previously planned release exclusively.
+func (l *Local) StartCandidate(ctx context.Context, project string, f Files, opts UpOptions, network string, out func(Line)) (Candidate, error) {
+	if !strings.HasPrefix(project, "nudge-release-") || !ValidName(project) {
+		return Candidate{}, errors.New("invalid candidate project")
+	}
 	if network != "" && (!ValidName(network) || network == "host" || network == "none" || network == "bridge") {
 		return Candidate{}, errors.New("invalid candidate proxy network")
 	}
-	var id [16]byte
-	rand.Read(id[:])
-	return l.provisionCandidate(ctx, "nudge-release-"+hex.EncodeToString(id[:]), network, f, opts, out)
+	return l.provisionCandidate(ctx, project, network, f, opts, out)
 }
 
 func (l *Local) provisionCandidate(ctx context.Context, project, network string, f Files, opts UpOptions, out func(Line)) (Candidate, error) {

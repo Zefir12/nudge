@@ -129,3 +129,13 @@ func (s *Service) ConfirmRoute(ctx context.Context, r HandoffRoute) error {
 	target.Locations = nil
 	return s.moveRoute(ctx, r, target, target)
 }
+
+// ConfirmSource requires a linked, healthy original host before preparation.
+func (s *Service) ConfirmSource(ctx context.Context, r HandoffRoute, domain string) error {
+	if !validDomain(domain) || !slices.Contains(r.Original.Domains, domain) {
+		return ErrInvalidHost
+	}
+	source := r.Original.HostInput
+	source.Locations = nil
+	return s.moveRoute(ctx, r, source, source)
+}
