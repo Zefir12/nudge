@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -47,17 +48,25 @@ func (c *Client) request(ctx context.Context, path, bearer string, body []byte, 
 }
 
 func (c *Client) exchange(ctx context.Context, method, path, bearer string, body []byte, result any) error {
+	return c.send(ctx, method, path, bearer, body, "application/json", result)
+}
+
+func (c *Client) send(ctx context.Context, method, path, bearer string, body []byte, contentType string, result any) error {
 	req, err := http.NewRequestWithContext(ctx, method, c.settings.URL+"/api/"+path, bytes.NewReader(body))
 	if err != nil {
 		return ErrConnection
 	}
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
 	client := http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	// DNS propagation and certbot can take several minutes.
+	if method == http.MethodPost && strings.HasPrefix(path, certPath) {
+		client.Timeout = 10 * time.Minute
+	}
 	// Only the configured admin URL is used. Never send secrets to a redirect.
 	resp, err := client.Do(req)
 	if err != nil {
@@ -73,6 +82,9 @@ func (c *Client) exchange(ctx context.Context, method, path, bearer string, body
 	if path != "tokens" && path != "" {
 		switch resp.StatusCode {
 		case http.StatusBadRequest, http.StatusUnprocessableEntity:
+			if strings.HasPrefix(path, certPath) {
+				return ErrCertificate
+			}
 			return ErrInvalidHost
 		case http.StatusForbidden:
 			return ErrPermission
@@ -84,6 +96,9 @@ func (c *Client) exchange(ctx context.Context, method, path, bearer string, body
 	}
 	if resp.StatusCode != http.StatusOK && (method != http.MethodPost || resp.StatusCode != http.StatusCreated) {
 		return ErrConnection
+	}
+	if result == nil {
+		return nil
 	}
 	limit := int64(64 << 10)
 	if path != "" && path != "tokens" {

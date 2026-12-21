@@ -419,6 +419,8 @@ export const webhookEvents = [
   { event: 'container.exited', label: 'Container exited with an error' },
   { event: 'agent.offline', label: 'Agent offline' },
   { event: 'agent.online', label: 'Agent back online' },
+  { event: 'certificate.expiring', label: 'NPM certificate expires within 14 days' },
+  { event: 'certificate.renewal_failed', label: 'NPM renewal requested through nudge failed' },
 ] as const;
 
 // defaultWebhookEvents are a new webhook's events: the problems, without the recoveries.
@@ -664,6 +666,43 @@ export interface NetworkDetail extends Network {
 // enc escapes a path segment; image references contain slashes.
 const enc = encodeURIComponent;
 const envPath = (env: string, rest: string) => `/environments/${enc(env)}${rest}`;
+export interface NpmCertificate {
+  id: number;
+  provider: string;
+  nice_name: string;
+  domain_names: string[] | null;
+  expires_on: string;
+}
+export interface DnsProvider {
+  id: string;
+  name: string;
+  fields: string[];
+}
+export type CertificateRequest =
+  | {
+      provider: 'letsencrypt';
+      domain_names: string[];
+      dns_provider?: string;
+      dns_provider_credentials?: string;
+      propagation_seconds?: number;
+    }
+  | {
+      provider: 'other';
+      nice_name: string;
+      certificate: string;
+      certificate_key: string;
+      intermediate_certificate?: string;
+    };
+const certificatePath = (env: string) => envPath(env, '/npm/certificates');
+export const listCertificates = (env: string) => apiFetch<NpmCertificate[]>(certificatePath(env));
+export const listDnsProviders = (env: string) =>
+  apiFetch<DnsProvider[]>(certificatePath(env) + '/dns-providers');
+export const createCertificate = (env: string, input: CertificateRequest) =>
+  apiFetch<{ id: number }>(certificatePath(env), post(input));
+export const renewCertificate = (env: string, id: number) =>
+  apiFetch<void>(certificatePath(env) + '/' + id + '/renew', { method: 'POST' });
+export const deleteCertificate = (env: string, id: number) =>
+  apiFetch<void>(certificatePath(env) + '/' + id, { method: 'DELETE' });
 
 export interface ProxyTarget {
   forward_scheme: 'http' | 'https';

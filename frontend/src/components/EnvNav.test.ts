@@ -42,6 +42,7 @@ describe('EnvNav', () => {
       'Overview',
       'Stacks',
       'Proxy hosts',
+      'Certificates',
       'Containers',
       'Images',
       'Volumes',
