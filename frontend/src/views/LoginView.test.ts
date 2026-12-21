@@ -5,7 +5,7 @@ import { createMemoryHistory } from 'vue-router';
 import { setUnauthorizedHandler } from '../api/client';
 import { createAppRouter } from '../router';
 import { currentUser } from '../session';
-import { admin, stubApi } from '../test-utils';
+import { admin, nextNavigation, stubApi } from '../test-utils';
 import LoginView from './LoginView.vue';
 
 beforeEach(() => {
@@ -37,18 +37,22 @@ describe('LoginView', () => {
       'POST /auth/login': { body: admin },
     });
     const { router, wrapper } = await mountAt('/login?redirect=/tokens');
+    const navigation = nextNavigation(router);
     await submit(wrapper, ' admin ', 'longenough');
     const call = fetch.mock.calls.find(([url]) => url === '/api/v1/auth/login');
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({ username: 'admin', password: 'longenough' });
     expect(currentUser.value).toEqual(admin);
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/tokens'));
+    await navigation;
+    expect(router.currentRoute.value.fullPath).toBe('/tokens');
   });
 
   it('ignores a redirect to another site', async () => {
     stubApi({ 'GET /setup': { body: { needed: false } }, 'POST /auth/login': { body: admin } });
     const { router, wrapper } = await mountAt('/login?redirect=//evil.example');
+    const navigation = nextNavigation(router);
     await submit(wrapper, 'admin', 'longenough');
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/'));
+    await navigation;
+    expect(router.currentRoute.value.fullPath).toBe('/');
   });
 
   it('shows a wrong password without redirecting', async () => {

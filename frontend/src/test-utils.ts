@@ -1,5 +1,17 @@
 // Test helpers: a fetch stub that answers by "METHOD /path" (the part after /api/v1).
 import { vi } from 'vite-plus/test';
+import type { Router } from 'vue-router';
+
+// Register before the action, so slow lazy imports and immediately resolved
+// navigations both finish before the test checks the destination.
+export function nextNavigation(router: Router) {
+  return new Promise<void>((resolve) => {
+    const stop = router.afterEach(() => {
+      stop();
+      resolve();
+    });
+  });
+}
 
 export interface Reply {
   status?: number;
