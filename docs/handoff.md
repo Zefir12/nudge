@@ -43,3 +43,45 @@ The journal contains release identifiers and phase metadata only. Keep secrets
 out of identifiers and adapter errors. Applications handle reconnects, clocks
 and snapshot durability. This protocol cannot recover state lost with the
 only in-memory copy.
+
+## Provisioning a local candidate
+
+`stacks.Local.ProvisionCandidate` is an internal building block. It accepts a
+dedicated application Compose definition and returns the project and service
+names. No deployment automatically invokes it yet. Use a single local runner,
+a trusted definition and a deadline on the caller's context for the entire
+operation, including image pulls. Exclude concurrent edits and ordinary stack
+operations on the candidate. Remote agents are outside this first version.
+
+```yaml
+services:
+  app:
+    image: registry.example.com/app:2
+    environment:
+      START_PASSIVE: "true"
+    expose: ["8080"]
+```
+
+The example assumes the image implements START_PASSIVE. The application must
+start without accepting writes or running jobs, and stay passive across
+restarts. Compose cannot guarantee this. Keep databases, workers and shared
+storage outside the definition.
+
+Nudge renders all profiles in a temporary directory, validates the normalized
+JSON and saves the rendered definition in a new random project directory.
+The saved Compose file includes resolved environment values. Only use values
+safe to expose to readers of that stack. Use a self-contained definition
+without relative files or includes. The supported service fields are image,
+command, entrypoint, environment, expose, healthcheck, restart, init and the
+private default network. Extra services, mounts, published ports, fixed names,
+host networking, custom networks and unknown fields fail validation.
+
+The wait must be 1–1800 whole seconds. Compose waits for running containers
+and any configured healthcheck. The caller must still check application
+readiness and ownership before routing traffic. The private network does
+not connect the candidate to NPM.
+
+If startup fails with a nonempty project name, the runner may have created
+resources. Keep that identity for cleanup. After confirming the candidate
+never acquired ownership, call Down without removing volumes, then Remove
+only after Down succeeds. Never clean up a project on a name collision.
