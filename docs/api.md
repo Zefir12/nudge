@@ -1764,3 +1764,12 @@ would change the stored file. This does not verify running images. Creating a
 deployment token accepts the same selection and freezes the current target IDs.
 Omitting selection at creation grants only default. Legacy deploys routes require
 default. Preview requires deploy permission and checks every selected binding.
+
+### Releases
+Under `/api/v1/deployments/{name}/releases`, POST the preview body with optional
+`X-Nudge-Source` (commit or CI reference, 512 bytes maximum). Returns 202 and an ID.
+GET lists recent IDs. GET `/{release}` shows ordered task status, images and safe
+messages. DELETE `/{release}` cancels pending work. POST `/{release}/retry` starts
+a new release for failed tasks after rechecking bindings and variables. A restart
+fails unfinished tasks. Four stack operations may run concurrently across up to
+16 active releases. Conflicting ordinary stack operations can report busy.

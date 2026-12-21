@@ -174,7 +174,8 @@ type Options struct {
 
 // Service keeps deployments and runs their deploys.
 type Service struct {
-	handoffs sync.Map // deployment IDs currently executing handoff operations
+	scheduler scheduler
+	handoffs  sync.Map // deployment IDs currently executing handoff operations
 
 	db     *sql.DB
 	log    *slog.Logger
