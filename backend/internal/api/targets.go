@@ -8,7 +8,11 @@ import (
 )
 
 func (s *server) deploymentTargets(w http.ResponseWriter, r *http.Request) {
-	d, ok := s.authorizeDeployment(w, r, deployments.ActionView)
+	action := deployments.ActionView
+	if r.Method == http.MethodPut {
+		action = deployments.ActionEdit
+	}
+	d, ok := s.authorizeDeployment(w, r, action)
 	if !ok {
 		return
 	}
@@ -18,8 +22,8 @@ func (s *server) deploymentTargets(w http.ResponseWriter, r *http.Request) {
 		if !s.decodeJSON(w, r, &c) {
 			return
 		}
-		if len(c.Targets) > 99 {
-			s.writeError(w, http.StatusBadRequest, "too many targets")
+		if err := c.Validate(); err != nil {
+			s.deploymentError(w, "validate target bindings", err)
 			return
 		}
 		locked := map[string]bool{}
