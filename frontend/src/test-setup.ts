@@ -29,7 +29,13 @@ const noop = () => {};
 const settled = (nav: Promise<unknown>) => pending.add(nav.then(noop, noop));
 
 function track(router: Router): Router {
-  settled(router.isReady());
+  // Importing router.ts also constructs an unused browser router in memory
+  // history tests. Only install starts the implicit initial navigation.
+  const install = router.install;
+  router.install = (app) => {
+    settled(router.isReady());
+    install(app);
+  };
   for (const method of ['push', 'replace'] as const) {
     const original = router[method];
     router[method] = (to) => {
