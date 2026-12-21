@@ -1762,5 +1762,4 @@ Use targets, groups, both, or all alone. Values are scoped per selected target.
 The result lists names, connectivity, variable keys and whether submitted values
 would change the stored file. This does not verify running images. Creating a
 deployment token accepts the same selection and freezes the current target IDs.
-Omitting selection at creation grants only default. Legacy deploys routes require
-default. Preview requires deploy permission and checks every selected binding.
+Omitting selection at creation grants only default. All legacy deploys routes, including history, require default because those runs only cover the original stack. Token creation and listing return the currently bound target names in `targets`. Detached grants disappear from the list and confer no access. Preview requires deploy permission and checks every selected binding.

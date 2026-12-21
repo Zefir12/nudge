@@ -52,12 +52,13 @@ var Scopes = []Scope{ScopeDeploy, ScopeRunsRead}
 
 // Token describes a deploy token; its value is shown only once, at creation.
 type Token struct {
-	TargetIDs []string
-	ID        int64
-	Name      string
-	Prefix    string
-	Scopes    []Scope
-	CreatedBy string
+	TargetIDs   []string
+	TargetNames []string
+	ID          int64
+	Name        string
+	Prefix      string
+	Scopes      []Scope
+	CreatedBy   string
 	// CreatorID is the creator's user ID, CreatorRole their role on the deployment now
 	// ("" if they aren't a member); set by AuthenticateToken.
 	CreatorID   int64
@@ -141,6 +142,7 @@ func (s *Service) CreateToken(ctx context.Context, actor Actor, name string, in 
 		return Token{}, "", err
 	}
 	ids := []string{"default"}
+	names := []string{"default"}
 	if in.Selection.All || len(in.Selection.Targets)+len(in.Selection.Groups) > 0 {
 		c, err := s.Targets(ctx, d)
 		if err != nil {
@@ -151,8 +153,10 @@ func (s *Service) CreateToken(ctx context.Context, actor Actor, name string, in 
 			return Token{}, "", err
 		}
 		ids = nil
+		names = nil
 		for _, t := range targets {
 			ids = append(ids, t.ID)
+			names = append(names, t.Name)
 		}
 	}
 	secret := TokenPrefix + rand.Text()
@@ -188,6 +192,7 @@ func (s *Service) CreateToken(ctx context.Context, actor Actor, name string, in 
 		return Token{}, "", fmt.Errorf("create deploy token: %w", err)
 	}
 	t, err := s.token(ctx, d.ID, id)
+	t.TargetNames = names
 	return t, secret, err
 }
 
@@ -234,6 +239,14 @@ func (s *Service) Tokens(ctx context.Context, actor Actor, name string) ([]Token
 	if err != nil {
 		return nil, err
 	}
+	cfg, err := s.Targets(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]string{"default": "default"}
+	for _, target := range cfg.Targets {
+		names[target.ID] = target.Name
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT `+tokenColumns+` FROM deployment_tokens t
 		JOIN users u ON u.id = t.created_by WHERE t.deployment_id = ? ORDER BY t.name`, d.ID)
 	if err != nil {
@@ -245,6 +258,12 @@ func (s *Service) Tokens(ctx context.Context, actor Actor, name string) ([]Token
 		t, err := scanToken(rows)
 		if err != nil {
 			return nil, fmt.Errorf("list deploy tokens: %w", err)
+		}
+		t.TargetNames = []string{}
+		for _, id := range t.TargetIDs {
+			if name, ok := names[id]; ok {
+				t.TargetNames = append(t.TargetNames, name)
+			}
 		}
 		out = append(out, t)
 	}
@@ -297,7 +316,7 @@ func (s *Service) AuthenticateToken(ctx context.Context, name, secret string, sc
 	if t.ExpiresAt != nil && !now.Before(*t.ExpiresAt) {
 		return Deployment{}, Token{}, ErrInvalidToken
 	}
-	if !t.Has(sc) {
+	if len(t.TargetIDs) == 0 || !t.Has(sc) {
 		return Deployment{}, Token{}, ErrScope
 	}
 	if t.LastUsedAt == nil || now.Sub(*t.LastUsedAt) >= touchInterval {
