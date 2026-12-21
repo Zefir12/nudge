@@ -391,6 +391,8 @@ var routes = []route{
 	{"GET /api/v1/environments/{env}/stacks", (*server).listStacks},
 	{"POST /api/v1/environments/{env}/stacks", (*server).createStack},
 	{"GET /api/v1/environments/{env}/stacks/{id}", (*server).getStack},
+	{"GET /api/v1/environments/{env}/stacks/{id}/exposures", (*server).stackExposures},
+	{"POST /api/v1/environments/{env}/stacks/{id}/exposures", (*server).stackExposures},
 	{"PUT /api/v1/environments/{env}/stacks/{id}", (*server).updateStack},
 	{"DELETE /api/v1/environments/{env}/stacks/{id}", (*server).removeStack},
 	{"POST /api/v1/environments/{env}/stacks/{id}/up", (*server).upStack},

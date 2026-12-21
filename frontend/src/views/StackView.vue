@@ -26,6 +26,7 @@ import FoldCard from '../components/FoldCard.vue';
 import IconPicker from '../components/IconPicker.vue';
 import LoadState from '../components/LoadState.vue';
 import StackEditor from '../components/StackEditor.vue';
+import StackExposure from '../components/StackExposure.vue';
 import StackGitForm from '../components/StackGitForm.vue';
 import StackLogs from '../components/StackLogs.vue';
 import StateBadge from '../components/StateBadge.vue';
@@ -353,6 +354,13 @@ function onRevert() {
           </table>
         </div>
       </FoldCard>
+
+      <StackExposure
+        :key="`expose/${env}/${stack.name}`"
+        :env="env"
+        :stack="stack.name"
+        :services="stack.services"
+      />
 
       <UpdateHistory ref="history" :env="env" kind="stack" :target="stack.name" />
 

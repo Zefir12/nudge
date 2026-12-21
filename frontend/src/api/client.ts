@@ -1501,6 +1501,36 @@ export interface StackService {
   containers: ContainerSummary[];
 }
 
+export interface ExposureInput {
+  service: string;
+  domain: string;
+  forward_scheme: string;
+  forward_host: string;
+  forward_port: number;
+  access_list_id: number;
+  certificate_id: number;
+  ssl_forced: boolean;
+  allow_websocket_upgrade: boolean;
+  dns_provider?: string;
+  dns_provider_credentials?: string;
+  propagation_seconds?: number;
+}
+export interface Exposure {
+  service: string;
+  host_id: number;
+  domain_names: string[];
+  forward_host: string;
+  forward_port: number;
+  enabled: boolean;
+  certificate_id: number;
+  expires_on: string;
+  certificate_status: 'valid' | 'expiring' | 'expired' | 'missing' | 'unknown' | 'none';
+}
+const exposurePath = (env: string, stack: string) => envPath(env, '/stacks/' + enc(stack) + '/exposures');
+export const listExposures = (env: string, stack: string) => apiFetch<Exposure[]>(exposurePath(env, stack));
+export const exposeService = (env: string, stack: string, input: ExposureInput) =>
+  apiFetch<{ host_id: number; certificate_id: number }>(exposurePath(env, stack), post(input));
+
 export interface StackFiles {
   compose: string;
   env: string;
