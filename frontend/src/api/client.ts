@@ -1912,3 +1912,37 @@ export const listDeploymentRuns = (name: string) => apiFetch<DeploymentRun[]>(de
 // deploy queues a run and answers it at once (queued or running).
 export const deploy = (name: string, variables: Record<string, string>) =>
   apiFetch<DeploymentRun>(depPath(name, '/deploys'), post({ variables }));
+
+export type RoutingKind = 'redirection-hosts' | 'streams' | 'dead-hosts';
+export interface RoutingRule {
+  id: number;
+  enabled: boolean;
+  certificate_id: number;
+  domain_names: string[] | null;
+  ssl_forced: boolean;
+  http2_support: boolean;
+  hsts_enabled: boolean;
+  hsts_subdomains: boolean;
+  advanced_config: string;
+  forward_scheme: string;
+  forward_http_code: number;
+  forward_domain_name: string;
+  preserve_path: boolean;
+  block_exploits: boolean;
+  incoming_port: number;
+  forwarding_host: string;
+  forwarding_port: number;
+  tcp_forwarding: boolean;
+  udp_forwarding: boolean;
+}
+const routingPath = (env: string, kind: RoutingKind) => envPath(env, '/npm/routing/' + kind);
+export const listRules = (env: string, kind: RoutingKind) => apiFetch<RoutingRule[]>(routingPath(env, kind));
+export function saveRule(env: string, kind: RoutingKind, rule: RoutingRule) {
+  const { id, enabled: _enabled, ...body } = rule;
+  return apiFetch<RoutingRule>(routingPath(env, kind) + (id ? '/' + id : ''), {
+    method: id ? 'PUT' : 'POST',
+    body: JSON.stringify(body),
+  });
+}
+export const deleteRule = (env: string, kind: RoutingKind, id: number) =>
+  apiFetch<void>(routingPath(env, kind) + '/' + id, { method: 'DELETE' });

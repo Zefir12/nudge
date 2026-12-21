@@ -393,6 +393,25 @@ Invalid settings yield `400`, missing resources `404`, conflicts or an unconfigu
 connection `409`, upstream failures `502` and timeouts `504`. After a timeout, refresh
 the list before retrying a write. NPM may already have applied it.
 
+### NPM routing
+
+Admin only. Use `/api/v1/environments/{env}/npm/routing/{kind}` with one of
+the following resource names. The management server never opens listener ports.
+
+- `redirection-hosts` takes `domain_names`, `forward_scheme` (auto, http or https),
+  `forward_domain_name`, `forward_http_code` (300–308), `preserve_path` and `block_exploits`.
+- `dead-hosts` takes `domain_names` and serves HTTP 404. Both web types accept
+  `ssl_forced`, `http2_support`, `hsts_enabled`, `hsts_subdomains` and `advanced_config`.
+- `streams` takes `incoming_port`, `forwarding_host`, `forwarding_port`, `tcp_forwarding`
+  and `udp_forwarding`. Ports range from 1 to 65535. Enable at least one protocol.
+  Publish the desired TCP or UDP port on the NPM host separately.
+
+All three support an existing `certificate_id` or zero. `GET` reads the live list
+with IDs and enabled status. `POST` creates a rule (201). `PUT /{id}` replaces
+the editable fields (200). Send the full settings on edit. Both writes return the
+rule. `DELETE /{id}` removes it (204). Unsupported kinds and invalid settings return
+400. The remaining errors follow the proxy host API.
+
 ### NPM certificates
 
 Admin only. Paths below start with
