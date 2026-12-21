@@ -4,7 +4,7 @@ import { createMemoryHistory } from 'vue-router';
 
 import { createAppRouter } from '../router';
 import { currentUser } from '../session';
-import { admin, stubApi } from '../test-utils';
+import { admin, nextNavigation, stubApi } from '../test-utils';
 import DeploymentView from './DeploymentView.vue';
 
 const all = ['view', 'deploy', 'edit', 'manage_tokens', 'manage_members', 'delete'];
@@ -296,12 +296,7 @@ describe('DeploymentView', () => {
     });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { wrapper, router } = await mountView();
-    const navigation = new Promise<void>((resolve) => {
-      const stop = router.afterEach(() => {
-        stop();
-        resolve();
-      });
-    });
+    const navigation = nextNavigation(router);
     await button(wrapper, 'Delete deployment')?.trigger('click');
     await flushPromises();
     await navigation;

@@ -15,7 +15,7 @@
 # can read it.
 #
 # test, lint and web run in parallel on a shared runner host. go test -race holds the
-# timing-sensitive tests, so it gets every CPU; lint and the frontend tests take half each
+# timing-sensitive tests, so it gets every CPU; lint takes half and the frontend uses two workers
 # so they don't starve it.
 name: ci
 
@@ -84,7 +84,11 @@ jobs:
       # hang shows up in this step's log rather than as a killed job.
       - name: Tests
         timeout-minutes: 10
-        run: go test -race -timeout 8m ./...
+        # Exercise concurrent SQLite opens before competing packages start.
+        # The second invocation reuses the successful store test cache entry.
+        run: |
+          go test -race -timeout 8m ./internal/store
+          go test -race -timeout 8m ./...
 
       - name: Version script tests
         run: sh ../scripts/version_test.sh
@@ -185,9 +189,9 @@ jobs:
       - name: Types
         run: npx vue-tsc --noEmit
 
-      # Half the CPUs for Vitest's workers, like lint (see the top).
+      # Use the shared-runner worker limit in vite.config.ts.
       - name: Tests
-        run: npx vp test run --maxWorkers=50%
+        run: npx vp test run
 
       - name: Build
         run: npx vp build
