@@ -1,6 +1,6 @@
 # Live handoff coordinator
 
-Administrators can start a local blue/green rollout from the
+Administrators can open a local deployment and choose **Blue/green rollout → New rollout**, or use the
 [deployment API](api.md#bluegreen-rollouts). Use a dedicated single-service
 application that implements the private protocol below. This workflow assumes
 one Nudge server. Existing CI pipelines continue to use in-place deployments

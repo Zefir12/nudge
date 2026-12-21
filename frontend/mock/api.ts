@@ -479,6 +479,17 @@ const deployments = [
   },
 ];
 
+const mockRollout = {
+  phase: 'draining',
+  mode: 'drain',
+  source: 'release-blue',
+  candidate: 'nudge-release-preview',
+  active: 'nudge-release-preview',
+  activity: { sessions: 12, requests: 3, websockets: 8, jobs: 0 },
+  window: { deadline: '0001-01-01T00:00:00Z', zero_since: '0001-01-01T00:00:00Z' },
+  updated_at: new Date().toISOString(),
+};
+
 const runs = Array.from({ length: 14 }, (_, i) => ({
   id: 60 - i,
   actor: i % 2 ? 'zefir' : 'ci-deploy',
@@ -718,6 +729,32 @@ const routes: Route[] = [
     ],
   ],
   ['GET', /^\/deployments$/, () => deployments.map(withIcons)],
+  ['GET', /^\/deployments\/([^/]+)\/rollout$/, () => mockRollout],
+  [
+    'PATCH',
+    /^\/deployments\/([^/]+)\/rollout$/,
+    (_, body) => {
+      const { seconds } = body as { seconds: number };
+      mockRollout.window.deadline = new Date(Date.now() + seconds * 1000).toISOString();
+      if (seconds === 0) mockRollout.phase = 'complete';
+      return mockRollout;
+    },
+  ],
+  [
+    'GET',
+    new RegExp(`^${envRe}/stacks/([^/]+)/exposures$`),
+    () => [{ enabled: true, service: 'app', host_id: 7, domain_names: ['app.example.org'] }],
+  ],
+  [
+    'POST',
+    /^\/deployments\/([^/]+)\/rollout$/,
+    (_, body) => {
+      mockRollout.mode = (body as { mode: string }).mode;
+      mockRollout.phase = 'draining';
+      mockRollout.window.deadline = '0001-01-01T00:00:00Z';
+      return mockRollout;
+    },
+  ],
   [
     'GET',
     /^\/deployments\/([^/]+)$/,
