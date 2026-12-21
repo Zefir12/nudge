@@ -114,11 +114,11 @@ type Run struct {
 
 // Request is a deploy someone asked for.
 type Request struct {
-	Delivery    string
-	Fingerprint string
-	ActorKind   string
-	ActorName   string
-	Variables   map[string]string
+	Delivery  string
+	RetryOf   int64
+	ActorKind string
+	ActorName string
+	Variables map[string]string
 }
 
 // Outcome is what a deploy did.
@@ -483,9 +483,9 @@ func (s *Service) FailStale(ctx context.Context) error {
 // Close stops the runs: the running deploys see their context end, queued ones fail
 // without starting. It waits for them and refuses new deploys.
 func (s *Service) Close() {
-	s.scheduler.mu.Lock()
+	s.scheduler.admission.Lock()
 	s.cancel()
-	s.scheduler.mu.Unlock()
+	s.scheduler.admission.Unlock()
 	s.scheduler.wg.Wait()
 	s.runs.Close()
 }

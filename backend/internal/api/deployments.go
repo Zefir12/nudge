@@ -64,6 +64,7 @@ type deploymentMemberJSON struct {
 }
 
 type deployTokenJSON struct {
+	Targets    []string   `json:"targets"`
 	ID         int64      `json:"id"`
 	Name       string     `json:"name"`
 	Prefix     string     `json:"prefix"`
@@ -80,7 +81,7 @@ func toDeployTokenJSON(t deployments.Token) deployTokenJSON {
 		scopes[i] = string(sc)
 	}
 	return deployTokenJSON{
-		ID: t.ID, Name: t.Name, Prefix: t.Prefix, Scopes: scopes, CreatedBy: t.CreatedBy,
+		Targets: t.TargetNames, ID: t.ID, Name: t.Name, Prefix: t.Prefix, Scopes: scopes, CreatedBy: t.CreatedBy,
 		CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt,
 	}
 }
@@ -147,7 +148,7 @@ func (s *server) deploymentError(w http.ResponseWriter, msg string, err error) {
 		s.writeError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, deployments.ErrUnknownUser):
 		s.writeError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, deployments.ErrTaken), errors.Is(err, deployments.ErrTokenExists),
+	case errors.Is(err, deployments.ErrReleaseConflict), errors.Is(err, deployments.ErrTaken), errors.Is(err, deployments.ErrTokenExists),
 		errors.Is(err, deployments.ErrLastOwner), errors.Is(err, deployments.ErrTooMany):
 		s.writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, deployments.ErrClosed):
@@ -583,9 +584,9 @@ func (s *server) deployTokenRoutes() *http.ServeMux {
 	mux.HandleFunc("POST /api/v1/deployments/{name}/webhook", s.tokenRoute(deployments.ScopeDeploy, s.serveReleases))
 	mux.HandleFunc("GET /api/v1/deployments/{name}/releases/{release}", s.tokenRoute(deployments.ScopeRunsRead, s.serveReleases))
 	mux.HandleFunc("POST /api/v1/deployments/{name}/preview", s.tokenRoute(deployments.ScopeDeploy, s.servePreview))
-	mux.HandleFunc("POST /api/v1/deployments/{name}/deploys", s.tokenRoute(deployments.ScopeDeploy, s.serveDeploy))
-	mux.HandleFunc("GET /api/v1/deployments/{name}/deploys", s.tokenRoute(deployments.ScopeRunsRead, s.serveRuns))
-	mux.HandleFunc("GET /api/v1/deployments/{name}/deploys/{run}", s.tokenRoute(deployments.ScopeRunsRead, s.serveRun))
+	mux.HandleFunc("POST /api/v1/deployments/{name}/deploys", s.tokenRoute(deployments.ScopeDeploy, s.originalStack(s.serveDeploy)))
+	mux.HandleFunc("GET /api/v1/deployments/{name}/deploys", s.tokenRoute(deployments.ScopeRunsRead, s.originalStack(s.serveRuns)))
+	mux.HandleFunc("GET /api/v1/deployments/{name}/deploys/{run}", s.tokenRoute(deployments.ScopeRunsRead, s.originalStack(s.serveRun)))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		s.writeError(w, http.StatusForbidden, "deploy tokens only work on their deployment's deploys")
 	})
@@ -639,8 +640,8 @@ func (s *server) tokenRoute(sc deployments.Scope, next func(http.ResponseWriter,
 		auditUser(r, auth.User{Username: t.CreatedBy, Token: "deploy:" + t.Name})
 		auditTarget(r, d.Name)
 		auditEnvironment(r, strconv.FormatInt(d.Environment, 10))
-		if strings.Contains(r.Pattern, "/{name}/deploys") && !slices.Contains(t.TargetIDs, "default") {
-			s.writeError(w, http.StatusForbidden, "token cannot access the original stack")
+		if len(t.TargetIDs) == 0 {
+			s.writeError(w, http.StatusForbidden, "token has no targets")
 			return
 		}
 		next(w, r, deployCaller{allowed: t.TargetIDs, d: d, req: deployments.Request{ActorKind: deployments.ActorToken, ActorName: t.Name}, user: t.CreatedBy})
@@ -651,4 +652,15 @@ func (s *server) tokenRoute(sc deployments.Scope, next func(http.ResponseWriter,
 func isDeployToken(r *http.Request) bool {
 	token, ok := bearerToken(r)
 	return ok && strings.HasPrefix(token, deployments.TokenPrefix)
+}
+
+// Legacy runs contain only the original stack's history.
+func (s *server) originalStack(next func(http.ResponseWriter, *http.Request, deployCaller)) func(http.ResponseWriter, *http.Request, deployCaller) {
+	return func(w http.ResponseWriter, r *http.Request, c deployCaller) {
+		if !slices.Contains(c.allowed, "default") {
+			s.writeError(w, http.StatusForbidden, "token cannot access the original stack")
+			return
+		}
+		next(w, r, c)
+	}
 }
