@@ -39,6 +39,11 @@ jobs:
     container:
       # ci-image.yaml pushes this tag; change it with .forgejo/ci/Dockerfile's versions.
       image: registrydedic.zefirlabs.net/nudge-ci:go1.27.5-lint2.15.0
+      # The registry rejects anonymous pulls. By choice these are the same push-capable
+      # REGISTRY_* secrets ci-image.yaml pushes with, not a separate pull-only account.
+      credentials:
+        username: ${{ secrets.REGISTRY_USER }}
+        password: ${{ secrets.REGISTRY_PASSWORD }}
       volumes:
         - nudge-ci-go:/ci-cache
     defaults:
@@ -97,6 +102,11 @@ jobs:
     container:
       # Same image and volume as test.
       image: registrydedic.zefirlabs.net/nudge-ci:go1.27.5-lint2.15.0
+      # The registry rejects anonymous pulls. By choice these are the same push-capable
+      # REGISTRY_* secrets ci-image.yaml pushes with, not a separate pull-only account.
+      credentials:
+        username: ${{ secrets.REGISTRY_USER }}
+        password: ${{ secrets.REGISTRY_PASSWORD }}
       volumes:
         - nudge-ci-go:/ci-cache
     defaults:

@@ -24,8 +24,10 @@ To bump Go or golangci-lint:
    branch). That pushes the new tag, which the branch's `ci` needs; re-run `ci` after it.
    The tag is made from the versions, so it stays valid once the branch is merged.
 
-The registry must allow anonymous pulls of `nudge-ci` (as it does for `nudge`), since the
-runner pulls the job image without logging in.
+The registry rejects anonymous pulls, so the test and lint jobs log in with
+`container.credentials` (`REGISTRY_USER` / `REGISTRY_PASSWORD`). These are the same
+push-capable secrets `ci-image.yaml` pushes with, used for the pull by choice instead of a
+separate pull-only account.
 
 ## Go caches on the runner
 
