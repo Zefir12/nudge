@@ -8,16 +8,12 @@ import (
 	"git.zefirlabs.net/zefir/nudge/backend/internal/auth"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/rollouts"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/secretbox"
-	"git.zefirlabs.net/zefir/nudge/backend/internal/store"
+	"git.zefirlabs.net/zefir/nudge/backend/internal/store/storetest"
 )
 
 func TestRolloutAdmin(t *testing.T) {
 	t.Parallel()
-	db, err := store.Open(t.Context(), t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := storetest.Open(t, t.TempDir())
 	box, err := secretbox.New(make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
