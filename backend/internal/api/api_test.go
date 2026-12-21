@@ -23,6 +23,7 @@ import (
 	"git.zefirlabs.net/zefir/nudge/backend/internal/gitstacks"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/icons"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/notify"
+	"git.zefirlabs.net/zefir/nudge/backend/internal/npm"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/oidcproviders"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/registries"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/secretbox"
@@ -90,6 +91,7 @@ func newTestHandlerSSO(t *testing.T, connect environments.ConnectFunc, ssoMod fu
 	t.Cleanup(deps.Close)
 	opts := Options{
 		Log: slog.New(slog.DiscardHandler), Version: "v1.0.0", Auth: svc, Envs: envs, Registries: regs, Audit: aud, Updates: upd,
+		NPM:      npm.New(st.DB(), box),
 		Webhooks: hooks, DeployHooks: deploys, Deployments: deps, Icons: icons.New(st.DB()), Web: web,
 		Usage:      usage.New(usage.Options{DB: st.DB(), Envs: envs, Clock: fixedClock{now}}),
 		Allowances: allowances.New(allowances.Options{DB: st.DB(), Now: func() time.Time { return now }}),

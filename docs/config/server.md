@@ -46,7 +46,7 @@ image without setting anything. A flag wins over its variable.
 error if it cannot write there. The database is `<data>/nudge.db` (SQLite in WAL mode, so
 `nudge.db-wal` and `nudge.db-shm` sit next to it); schema migrations run at start.
 `<data>/secret.key` (32 random bytes, mode 0600, created at the first start) encrypts the
-registry passwords and the notification webhooks' URLs and header values in the database.
+NPM service account passwords, registry passwords and the notification webhooks' URLs and header values in the database.
 Back it up with nudge's own backups (below) rather than by copying the files: a copy of
 `nudge.db` taken while the server runs can miss what is still in `nudge.db-wal`. A
 database migrated by a newer nudge is refused by an older one.

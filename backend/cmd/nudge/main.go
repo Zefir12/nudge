@@ -39,6 +39,7 @@ import (
 	"git.zefirlabs.net/zefir/nudge/backend/internal/icons"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/metrics"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/notify"
+	"git.zefirlabs.net/zefir/nudge/backend/internal/npm"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/oidcproviders"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/probe"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/registries"
@@ -319,6 +320,7 @@ func serve(ctx context.Context, cfg config.Server, log *slog.Logger) (err error)
 			Envs:    envs,
 
 			Registries:   regs,
+			NPM:          npm.New(st.DB(), box),
 			Audit:        auditSvc,
 			Updates:      upd,
 			Webhooks:     hooks,

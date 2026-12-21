@@ -491,6 +491,17 @@ export interface EnvironmentDetail extends Environment {
   docker: DockerInfo;
 }
 
+export interface NpmSettings {
+  url: string;
+  identity: string;
+}
+export const getNpmSettings = (env: number) => apiFetch<NpmSettings>(`/environments/${env}/npm`);
+export const connectNpm = (env: number, input: NpmSettings & { password?: string }, save: boolean) =>
+  apiFetch<NpmSettings>(`/environments/${env}/npm${save ? '' : '/test'}`, {
+    method: save ? 'PUT' : 'POST',
+    body: JSON.stringify(input),
+  });
+
 export const listEnvironments = () => apiFetch<Environment[]>('/environments');
 export const getEnvironment = (env: string) => apiFetch<EnvironmentDetail>(`/environments/${enc(env)}`);
 export const createEnvironment = (name: string) =>
