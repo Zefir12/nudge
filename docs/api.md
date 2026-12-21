@@ -361,6 +361,38 @@ Passwords, JWTs and raw upstream errors are never returned. Errors include `400`
 invalid settings or missing credentials, `404` for an unknown environment, `502` for
 version mismatch, authentication failure or invalid upstream response, and `504` for timeout.
 
+### NPM proxy hosts
+
+Admin only. All paths below start with
+`/api/v1/environments/{env}/npm/proxy-hosts`. nudge reads the configured NPM instance
+on each request. The service account needs proxy host management and permission to
+read certificates and access lists.
+
+- `GET` lists hosts, and `GET /{id}` returns a single host. Each includes the writable
+  fields below plus `id`, `enabled` and `meta.nginx_online` when reported by NPM.
+- `GET /choices` returns `certificates` (ID, `nice_name`, `domain_names`) and
+  `access_lists` (ID and `name`). No private keys, provider credentials or access
+  list users are included.
+- `POST` creates a host (`201`). `PUT /{id}` replaces its editable settings (`200`).
+  Both return the host. A minimal body is
+  `{"domain_names":["app.example.org"],"forward_scheme":"http","forward_host":"web","forward_port":8080}`.
+  Ports are 1–65535 and schemes are `http` or `https`. Send the full settings on
+  update. Omitted options default to false, zero or empty.
+- `POST /{id}/enable`, `POST /{id}/disable` and `DELETE /{id}` return `204`.
+
+Set `access_list_id` and `certificate_id` to existing numeric IDs or zero for
+public access and no certificate respectively. Switches are `ssl_forced`,
+`http2_support`, `hsts_enabled`, `hsts_subdomains`, `trust_forwarded_proto`,
+`block_exploits`, `caching_enabled` and `allow_websocket_upgrade`. Only trust forwarded
+protocol headers behind a proxy that overwrites them. `advanced_config` contains
+nginx directives applied by NPM. Each entry in `locations` needs a `path` and the
+three forward fields. It may have an `id`, `forward_path`, `access_list_id` and
+its own `advanced_config`.
+
+Invalid settings yield `400`, missing resources `404`, conflicts or an unconfigured
+connection `409`, upstream failures `502` and timeouts `504`. After a timeout, refresh
+the list before retrying a write. NPM may already have applied it.
+
 ### User containers
 Users create and change containers only through a tenant spec, which the server turns into
 Docker's settings itself (api/tenant.go). Admins may use these routes too; the admin spec
