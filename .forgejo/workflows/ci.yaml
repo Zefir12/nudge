@@ -31,7 +31,8 @@ jobs:
   test:
     name: test (go test -race)
     runs-on: docker
-    timeout-minutes: 10
+    # Allow setup and cache restoration in addition to the Go package timeout.
+    timeout-minutes: 20
     container:
       image: golang:1.27.5 # keep in sync with backend/go.mod, Dockerfile and the Makefile
     defaults:

@@ -1762,8 +1762,7 @@ Use targets, groups, both, or all alone. Values are scoped per selected target.
 The result lists names, connectivity, variable keys and whether submitted values
 would change the stored file. This does not verify running images. Creating a
 deployment token accepts the same selection and freezes the current target IDs.
-Omitting selection at creation grants only default. Legacy deploys routes require
-default. Preview requires deploy permission and checks every selected binding.
+Omitting selection at creation grants only default. All legacy deploys routes, including history, require default because those runs only cover the original stack. Token creation and listing return the currently bound target names in `targets`. Detached grants disappear from the list and confer no access. Preview requires deploy permission and checks every selected binding.
 
 ### Releases
 Under `/api/v1/deployments/{name}/releases`, POST the preview body with optional
@@ -1772,4 +1771,8 @@ GET lists recent IDs. GET `/{release}` shows ordered task status, images and saf
 messages. DELETE `/{release}` cancels pending work. POST `/{release}/retry` starts
 a new release for failed tasks after rechecking bindings and variables. A restart
 fails unfinished tasks. Four stack operations may run concurrently across up to
-16 active releases. Conflicting ordinary stack operations can report busy.
+16 active releases. Listing IDs is a user-only operation. A deploy token cannot list release IDs.
+DELETE returns 409 when nothing remains queued. Each failed release can be retried
+once. If that retry fails, retry the new release. Like ordinary deployment runs,
+release snapshots retain submitted variable values in SQLite in plain text.
+Keep credentials in stack secrets and pass only nonsecret deployment values. Conflicting ordinary stack operations can report busy.

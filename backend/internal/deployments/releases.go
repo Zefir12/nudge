@@ -31,12 +31,18 @@ type Task struct {
 	Plan    Planned `json:"-"`
 }
 
+// ErrReleaseConflict means the requested action no longer applies.
+var ErrReleaseConflict = errors.New("release has no pending tasks or has already been retried")
+
 type scheduler struct {
-	mu     sync.Mutex
-	wg     sync.WaitGroup
-	tails  map[stackRef]chan struct{}
-	slots  chan struct{}
-	active int
+	// admission preserves commit order and excludes Close. Finishing tasks
+	// need only mu, so database writes never block them on admission.
+	admission sync.Mutex
+	mu        sync.Mutex
+	wg        sync.WaitGroup
+	tails     map[stackRef]chan struct{}
+	slots     chan struct{}
+	active    int
 }
 type stackRef struct {
 	env   int64
@@ -47,12 +53,15 @@ type stackRef struct {
 // FIFO chains serialize a stack even when two deployments share it.
 func (s *Service) StartRelease(ctx context.Context, d Deployment, actor Request, source string, plan []Planned, deploy DeployFunc) (int64, error) {
 	q := &s.scheduler
-	q.mu.Lock()
-	defer q.mu.Unlock()
+	q.admission.Lock()
+	defer q.admission.Unlock()
 	if s.ctx.Err() != nil {
 		return 0, ErrClosed
 	}
-	if q.active >= 16 {
+	q.mu.Lock()
+	active := q.active
+	q.mu.Unlock()
+	if active >= 16 {
 		return 0, ErrTooMany
 	}
 	if len(plan) == 0 || len(plan) > 100 || len(source) > 512 {
@@ -71,6 +80,15 @@ func (s *Service) StartRelease(ctx context.Context, d Deployment, actor Request,
 	if err != nil {
 		return 0, err
 	}
+	if actor.RetryOf != 0 {
+		result, err := tx.ExecContext(ctx, "UPDATE releases SET retried=1 WHERE id=? AND deployment_id=? AND retried=0", actor.RetryOf, d.ID)
+		if err != nil {
+			return 0, err
+		}
+		if err := requireChange(result); err != nil {
+			return 0, err
+		}
+	}
 	for i, p := range plan {
 		raw, err := json.Marshal(p)
 		if err != nil {
@@ -86,6 +104,8 @@ func (s *Service) StartRelease(ctx context.Context, d Deployment, actor Request,
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
 	if q.tails == nil {
 		q.tails = make(map[stackRef]chan struct{})
 		q.slots = make(chan struct{}, 4)
@@ -212,6 +232,21 @@ func (s *Service) ReleaseIDs(ctx context.Context, d int64) ([]int64, error) {
 
 // CancelPending prevents queued tasks from claiming execution.
 func (s *Service) CancelPending(ctx context.Context, d, id int64) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE releases SET cancelled=1 WHERE deployment_id=? AND id=?", d, id)
-	return err
+	result, err := s.db.ExecContext(ctx, `UPDATE releases SET cancelled=1 WHERE deployment_id=? AND id=? AND cancelled=0
+ AND EXISTS(SELECT 1 FROM release_tasks WHERE release_id=releases.id AND status='queued')`, d, id)
+	if err != nil {
+		return err
+	}
+	return requireChange(result)
+}
+
+func requireChange(result sql.Result) error {
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrReleaseConflict
+	}
+	return nil
 }
