@@ -44,3 +44,39 @@ func TestTargetBindings(t *testing.T) {
 		t.Fatal(bound, err)
 	}
 }
+
+func TestReorderTargets(t *testing.T) {
+	t.Parallel()
+	dt := newDepTest(t)
+	d := dt.create(t, "shop")
+	c := Configuration{Targets: []Target{{Name: "one", Environment: dt.env, Stack: "a"}, {Name: "two", Environment: dt.env, Stack: "b"}}}
+	save := func() {
+		if err := dt.s.ReplaceTargets(t.Context(), d, c); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		c, err = dt.s.Targets(t.Context(), d)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	id := c.Targets[0].ID
+	c.Targets[0], c.Targets[1] = c.Targets[1], c.Targets[0]
+	save()
+	if c.Targets[1].ID != id {
+		t.Fatal("ID changed on reorder")
+	}
+	c.Groups = map[string][]string{"one": {"two"}}
+	if c.Validate() == nil {
+		t.Fatal("ambiguous name")
+	}
+	members := make([]string, 101)
+	for i := range members {
+		members[i] = "one"
+	}
+	c.Groups = map[string][]string{"workers": members}
+	if c.Validate() == nil {
+		t.Fatal("unbounded group")
+	}
+}
