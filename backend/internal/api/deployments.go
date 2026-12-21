@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -394,6 +395,7 @@ func (s *server) createDeployToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		deployments.Selection
 		Name      string     `json:"name"`
 		Scopes    []string   `json:"scopes"`
 		ExpiresAt *time.Time `json:"expires_at"`
@@ -403,7 +405,7 @@ func (s *server) createDeployToken(w http.ResponseWriter, r *http.Request) {
 	}
 	name := r.PathValue("name")
 	auditTarget(r, name+"/"+req.Name)
-	in := deployments.TokenInput{Name: req.Name, ExpiresAt: req.ExpiresAt}
+	in := deployments.TokenInput{Selection: req.Selection, Name: req.Name, ExpiresAt: req.ExpiresAt}
 	for _, sc := range req.Scopes {
 		in.Scopes = append(in.Scopes, deployments.Scope(sc))
 	}
@@ -435,8 +437,9 @@ func (s *server) deleteDeployToken(w http.ResponseWriter, r *http.Request) {
 
 // deployCaller is who asks for a deploy or its runs: a user, or a deploy token.
 type deployCaller struct {
-	d   deployments.Deployment
-	req deployments.Request
+	allowed []string
+	d       deployments.Deployment
+	req     deployments.Request
 	// user is the user the deploy acts as (a token's creator), for the update history.
 	user string
 	// showPrevious lets the caller see the values runs replaced.
@@ -576,6 +579,7 @@ func (s *server) restoreEnv(env environments.Environment, d deployments.Deployme
 // deployTokenRoutes are the routes a deploy token may call; everything else refuses it.
 func (s *server) deployTokenRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v1/deployments/{name}/preview", s.tokenRoute(deployments.ScopeDeploy, s.servePreview))
 	mux.HandleFunc("POST /api/v1/deployments/{name}/deploys", s.tokenRoute(deployments.ScopeDeploy, s.serveDeploy))
 	mux.HandleFunc("GET /api/v1/deployments/{name}/deploys", s.tokenRoute(deployments.ScopeRunsRead, s.serveRuns))
 	mux.HandleFunc("GET /api/v1/deployments/{name}/deploys/{run}", s.tokenRoute(deployments.ScopeRunsRead, s.serveRun))
@@ -632,7 +636,11 @@ func (s *server) tokenRoute(sc deployments.Scope, next func(http.ResponseWriter,
 		auditUser(r, auth.User{Username: t.CreatedBy, Token: "deploy:" + t.Name})
 		auditTarget(r, d.Name)
 		auditEnvironment(r, strconv.FormatInt(d.Environment, 10))
-		next(w, r, deployCaller{d: d, req: deployments.Request{ActorKind: deployments.ActorToken, ActorName: t.Name}, user: t.CreatedBy})
+		if strings.Contains(r.Pattern, "/{name}/deploys") && !slices.Contains(t.TargetIDs, "default") {
+			s.writeError(w, http.StatusForbidden, "token cannot access the original stack")
+			return
+		}
+		next(w, r, deployCaller{allowed: t.TargetIDs, d: d, req: deployments.Request{ActorKind: deployments.ActorToken, ActorName: t.Name}, user: t.CreatedBy})
 	}
 }
 
