@@ -1577,7 +1577,7 @@ stack as read-only `default`, plus `revision`, ordered extra `targets` and `grou
 PUT replaces all extras with the current revision, e.g.
 `{"revision":0,"targets":[{"name":"worker","environment":2,"stack":"agent","variables":["IMAGE"]}],"groups":{"workers":["worker"]}}`.
 Health has the same shape as the original stack. IDs are server-assigned.
-Detach a bound stack before deleting it.
+Detach bound stacks before deleting them. Removing an environment with additional target bindings returns 409 and preserves its files. Group names must be distinct from target names. Each group can contain up to 100 names.
 
 
 A deployment is a stack in an environment that CI deploys through. Names are 1 to 63
