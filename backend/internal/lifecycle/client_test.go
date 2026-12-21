@@ -21,7 +21,7 @@ type exchange struct {
 }
 
 // Each server authenticates independently. Both use httptest's TLS certificate.
-func scripted(t *testing.T, script []exchange) deployments.HandoffStep {
+func scripted(t *testing.T, script []exchange) *Controller {
 	t.Helper()
 	var count atomic.Int32
 	start := func(id string) *httptest.Server {
@@ -69,7 +69,7 @@ func scripted(t *testing.T, script []exchange) deployments.HandoffStep {
 			t.Errorf("got %d calls, want %d", got, len(script))
 		}
 	})
-	step, err := newStep(2, Release{"blue", blue.URL, "key-blue"}, Release{"green", green.URL, "key-green"}, time.Minute, blue.Client().Transport)
+	step, err := newController(2, Release{"blue", blue.URL, "key-blue"}, Release{"green", green.URL, "key-green"}, time.Minute, blue.Client().Transport)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestLifecycleRecovery(t *testing.T) {
 			switches++
 			return nil
 		}
-		return app(ctx, h)
+		return app.Step(ctx, h)
 	}
 	d := deployments.New(deployments.Options{DB: st.DB()})
 	h, err := d.StartHandoff(ctx, 2, "blue", "green", step)
@@ -147,7 +147,7 @@ func TestLifecycleChecks(t *testing.T) {
 	} {
 		t.Run(tc.phase, func(t *testing.T) {
 			step := scripted(t, tc.calls)
-			err := step(t.Context(), deployments.Handoff{ID: 1, Deployment: 2, Source: "blue", Target: "green", Phase: tc.phase})
+			err := step.Step(t.Context(), deployments.Handoff{ID: 1, Deployment: 2, Source: "blue", Target: "green", Phase: tc.phase})
 			if (err == nil) != tc.ok {
 				t.Fatalf("unexpected result %v", err)
 			}

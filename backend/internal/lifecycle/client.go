@@ -33,42 +33,50 @@ func (r Release) valid() bool {
 // New returns the application steps for npm.Service.WithRoute. A command
 // timeout is independent of the caller's overall handoff deadline.
 func New(deployment int64, source, target Release, timeout time.Duration) (deployments.HandoffStep, error) {
-	return newStep(deployment, source, target, timeout, &http.Transport{DisableKeepAlives: true})
+	c, err := NewController(deployment, source, target, timeout)
+	if err != nil {
+		return nil, err
+	}
+	return c.Step, nil
 }
 
-func newStep(deployment int64, source, target Release, timeout time.Duration, transport http.RoundTripper) (deployments.HandoffStep, error) {
+// NewController binds a rollout to its two release endpoints.
+func NewController(deployment int64, source, target Release, timeout time.Duration) (*Controller, error) {
+	return newController(deployment, source, target, timeout, &http.Transport{DisableKeepAlives: true})
+}
+
+func newController(deployment int64, source, target Release, timeout time.Duration, transport http.RoundTripper) (*Controller, error) {
 	if deployment <= 0 || !source.valid() || !target.valid() || source.ID == target.ID ||
 		strings.EqualFold(source.Origin, target.Origin) || source.Token == target.Token || timeout <= 0 {
 		return nil, errors.New("invalid lifecycle configuration")
 	}
-	c := &client{
-		source: source, target: target,
+	return &Controller{
+		deployment: deployment,
+		source:     source,
+		target:     target,
 		http: &http.Client{Transport: transport, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}},
-	}
-	return func(ctx context.Context, h deployments.Handoff) error {
-		if h.ID <= 0 || h.Deployment != deployment || h.Source != source.ID || h.Target != target.ID {
-			return errors.New("unexpected lifecycle handoff")
-		}
-		return c.step(ctx, h)
 	}, nil
 }
 
-type client struct {
+// Controller handles transfer, admission and drain status for one release pair.
+type Controller struct {
+	deployment     int64
 	source, target Release
 	http           *http.Client
 }
 
 type message struct {
-	ID         int64  `json:"handoff_id"`
-	Deployment int64  `json:"deployment_id"`
-	Source     string `json:"source"`
-	Target     string `json:"target"`
-	Release    string `json:"release"`
-	Action     string `json:"action"`
-	Snapshot   string `json:"snapshot,omitempty"`
-	State      string `json:"state,omitempty"`
+	ID         int64     `json:"handoff_id"`
+	Deployment int64     `json:"deployment_id"`
+	Source     string    `json:"source"`
+	Target     string    `json:"target"`
+	Release    string    `json:"release"`
+	Action     string    `json:"action"`
+	Snapshot   string    `json:"snapshot,omitempty"`
+	State      string    `json:"state,omitempty"`
+	Activity   *Activity `json:"activity,omitempty"`
 }
 
 const (
@@ -78,7 +86,7 @@ const (
 
 var errReply = errors.New("unconfirmed lifecycle response")
 
-func (c *client) call(ctx context.Context, h deployments.Handoff, r Release, action, snapshot string) (message, error) {
+func (c *Controller) call(ctx context.Context, h deployments.Handoff, r Release, action, snapshot string) (message, error) {
 	cmd := message{ID: h.ID, Deployment: h.Deployment, Source: h.Source, Target: h.Target, Release: r.ID, Action: action, Snapshot: snapshot}
 	body, err := json.Marshal(cmd)
 	if err != nil {
@@ -112,7 +120,15 @@ func (c *client) call(ctx context.Context, h deployments.Handoff, r Release, act
 	return reply, nil
 }
 
-func (c *client) step(ctx context.Context, h deployments.Handoff) error {
+func (c *Controller) matches(h deployments.Handoff) bool {
+	return h.ID > 0 && h.Deployment == c.deployment && h.Source == c.source.ID && h.Target == c.target.ID
+}
+
+// Step runs one live transfer command for the handoff journal.
+func (c *Controller) Step(ctx context.Context, h deployments.Handoff) error {
+	if !c.matches(h) {
+		return errors.New("unexpected lifecycle handoff")
+	}
 	expect := func(r Release, action, snapshot, state string) error {
 		reply, err := c.call(ctx, h, r, action, snapshot)
 		if err != nil {
