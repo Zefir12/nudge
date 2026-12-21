@@ -128,9 +128,18 @@ func (s *server) serveReleases(w http.ResponseWriter, r *http.Request, c deployC
 			return
 		}
 	}
+	c.req.Online = func(ctx context.Context, t deployments.Target) bool {
+		env, err := s.envs.Get(ctx, t.Environment)
+		return err == nil && s.envs.Online(ctx, &env)
+	}
 	id, err := s.deployments.StartRelease(ctx, c.d, c.req, source, plan, func(ctx context.Context, d deployments.Deployment, run deployments.Run, report deployments.Report) deployments.Outcome {
 		if run.Candidate != "" {
 			return s.waitForRollout(ctx, d, run.Candidate)
+		}
+		if run.Skip {
+			if state := s.unchangedRelease(ctx, d, run); state != "" {
+				return deployments.Outcome{Status: deployments.StatusSucceeded, Skipped: true, State: state}
+			}
 		}
 		return s.deployDeployment(ctx, d, run, c.user, report)
 	})

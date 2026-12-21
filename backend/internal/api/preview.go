@@ -33,6 +33,30 @@ func (s *server) releasePlan(w http.ResponseWriter, r *http.Request, c deployCal
 			return nil, false
 		}
 	}
+	if p := req.Promotion; p != nil {
+		if c.allowed != nil {
+			s.writeError(w, http.StatusForbidden, "promotion requires a user")
+			return nil, false
+		}
+		from, err := s.deployments.Authorize(r.Context(), s.deploymentActor(r), p.Deployment, deployments.ActionEdit)
+		if err != nil {
+			s.deploymentError(w, "source deployment", err)
+			return nil, false
+		}
+		if from.ID == c.d.ID && !p.AcknowledgeRollback {
+			s.writeError(w, http.StatusBadRequest, "acknowledge rollback first: database migrations are not reversed")
+			return nil, false
+		}
+		rel, err := s.deployments.Release(r.Context(), from.ID, p.Release, nil)
+		if err != nil {
+			s.deploymentError(w, "source release", err)
+			return nil, false
+		}
+		if err := req.Promote(rel); err != nil {
+			s.deploymentError(w, "promote images", err)
+			return nil, false
+		}
+	}
 	cfg, err := s.deployments.Targets(r.Context(), c.d)
 	if err != nil {
 		s.deploymentError(w, "read targets", err)
@@ -52,10 +76,12 @@ func (s *server) servePreview(w http.ResponseWriter, r *http.Request, c deployCa
 		return
 	}
 	type preview struct {
-		Name      string   `json:"name"`
-		Online    bool     `json:"online"`
-		Variables []string `json:"variables"`
-		Unchanged bool     `json:"variables_unchanged"`
+		Images    map[string]string `json:"images,omitempty"`
+		After     []string          `json:"after,omitempty"`
+		Name      string            `json:"name"`
+		Online    bool              `json:"online"`
+		Variables []string          `json:"variables"`
+		Unchanged bool              `json:"variables_unchanged"`
 	}
 	var out []preview
 	online := map[int64]bool{}
@@ -80,7 +106,13 @@ func (s *server) servePreview(w http.ResponseWriter, r *http.Request, c deployCa
 			keys = append(keys, k)
 		}
 		slices.Sort(keys)
-		out = append(out, preview{t.Name, online[t.Environment], keys, next == f.Env})
+		images := map[string]string{}
+		for k, v := range p.Values {
+			if deployments.PinnedImages(map[string]string{k: v}) {
+				images[k] = v
+			}
+		}
+		out = append(out, preview{Name: t.Name, Online: online[t.Environment], Variables: keys, Unchanged: next == f.Env, Images: images, After: p.After})
 	}
 	s.writeJSON(w, http.StatusOK, out)
 }

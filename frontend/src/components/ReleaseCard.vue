@@ -59,7 +59,7 @@ const plan = computed<ReleasePlan>(() => {
     }
     variables[t.name] = values;
   }
-  return { targets: selected.value, groups: groups.value, variables };
+  return { revision: config.value?.revision, targets: selected.value, groups: groups.value, variables };
 });
 watch(
   plan,
@@ -230,6 +230,7 @@ async function launch(retry?: number) {
         <p v-for="p in preview" :key="p.name">
           {{ p.name }} · {{ p.online ? 'Online' : 'Offline' }} ·
           {{ p.variables_unchanged ? 'Variables unchanged' : p.variables.join(', ') }}
+          <code v-for="(image, key) in p.images" :key="key">{{ key }} = {{ image }}</code>
         </p>
         <button v-if="preview.length" @click="run(() => launch())">
           Deploy {{ preview.length }} selected
