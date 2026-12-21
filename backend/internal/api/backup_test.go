@@ -14,18 +14,14 @@ import (
 	"git.zefirlabs.net/zefir/nudge/backend/internal/docker/dockertest"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/environments"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/secretbox"
-	"git.zefirlabs.net/zefir/nudge/backend/internal/store"
+	"git.zefirlabs.net/zefir/nudge/backend/internal/store/storetest"
 )
 
 func TestCreateBackup(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	data := t.TempDir()
-	st, err := store.Open(ctx, data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := storetest.Open(t, data)
 	if _, err := secretbox.LoadKey(data); err != nil {
 		t.Fatal(err)
 	}

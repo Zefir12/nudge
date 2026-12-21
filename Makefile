@@ -4,9 +4,11 @@ IMAGE ?= $(REGISTRY)/nudge
 AGENT_IMAGE ?= $(REGISTRY)/nudge-agent
 TAG ?= latest
 
-# Keep in sync with backend/go.mod, the Dockerfile, .forgejo/workflows/ci.yaml and nightly.yaml.
+# Keep in sync with backend/go.mod, the Dockerfile, .forgejo/ci/Dockerfile (the CI image),
+# .forgejo/workflows/ci.yaml and nightly.yaml.
 GO_IMAGE ?= golang:1.27.5
 # golangci-lint must be built with a Go >= go.mod's language version.
+# Keep in sync with .forgejo/ci/Dockerfile (the CI image) and ci.yaml.
 LINT_IMAGE ?= golangci/golangci-lint:v2.15.0
 # The frontend's toolchain (Vite+, from frontend/package.json).
 NODE_IMAGE ?= node:24.22.1
