@@ -1572,6 +1572,14 @@ skipped. A native webhook can't wait, so it gets `202`; the runs show the outcom
 
 ### Deployments
 
+Admins can GET or PUT `/api/v1/deployments/{name}/targets`. GET returns the original
+stack as read-only `default`, plus `revision`, ordered extra `targets` and `groups`.
+PUT replaces all extras with the current revision, e.g.
+`{"revision":0,"targets":[{"name":"worker","environment":2,"stack":"agent","variables":["IMAGE"]}],"groups":{"workers":["worker"]}}`.
+Health has the same shape as the original stack. IDs are server-assigned.
+Detach a bound stack before deleting it.
+
+
 A deployment is a stack in an environment that CI deploys through. Names are 1 to 63
 lowercase letters, digits and dashes, unique across all users (a taken name answers `409`
 even when you can't see that deployment); at most 1000 deployments.

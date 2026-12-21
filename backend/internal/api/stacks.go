@@ -470,6 +470,17 @@ func (s *server) removeStack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.unlockStack(key)
+	if s.deployments != nil {
+		bound, err := s.deployments.StackBound(r.Context(), env.ID, name)
+		if err != nil {
+			s.internalError(w, "check deployment bindings", err)
+			return
+		}
+		if bound {
+			s.writeError(w, http.StatusConflict, "detach the stack from its deployment first")
+			return
+		}
+	}
 	s.dockerAction(w, r, "remove stack", "", dockerTimeout, func(ctx context.Context, c docker.Client) error {
 		dir := s.stackDir(env.ID)
 		if _, err := dir.Read(name); errors.Is(err, stacks.ErrNotFound) {
