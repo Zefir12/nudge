@@ -393,6 +393,39 @@ Invalid settings yield `400`, missing resources `404`, conflicts or an unconfigu
 connection `409`, upstream failures `502` and timeouts `504`. After a timeout, refresh
 the list before retrying a write. NPM may already have applied it.
 
+### NPM certificates
+
+Admin only. Paths below start with
+`/api/v1/environments/{env}/npm/certificates`. NPM 2.17.1 handles ACME, key storage
+and renewals. Use HTTPS between the browser, nudge and NPM. nudge passes uploaded PEMs
+and DNS credentials through memory without writing them to its database or returning
+them to the client.
+
+- `GET` lists live certificates. Each has `id`, `nice_name`, `provider`, `domain_names`
+  and `expires_on` (UTC RFC3339, empty if unknown). Zone-less NPM timestamps are
+  interpreted as UTC. Configure NPM for UTC to avoid ambiguity.
+- `GET /dns-providers` returns the instance's provider list. Each item contains
+  `id`, `name` and `fields` (recognized DNS option names from its template).
+- `POST` creates a certificate and returns `201` with `{"id":7}`. The JSON limit is 64 KiB.
+  For Let's Encrypt HTTP challenges send
+  `{"provider":"letsencrypt","domain_names":["example.org"]}`. NPM uses the service
+  account email. Port 80 must reach NPM. Wildcard names require DNS.
+- For DNS add `dns_provider` (for example `cloudflare`), `dns_provider_credentials`
+  (the provider configuration as a string, e.g. `dns_cloudflare_api_token = <token>`)
+  and optionally `propagation_seconds` (nonnegative integer). NPM retains credentials
+  for future renewals.
+- For uploads use `provider` = `other`, `nice_name`, `certificate`, `certificate_key`
+  and optionally `intermediate_certificate`. The latter three are PEM strings.
+  The private key must match and be unencrypted. NPM creates an entry before the
+  upload. If the second step fails, inspect the reported ID before retrying.
+- `POST /{id}/renew` requests a Let's Encrypt renewal. `DELETE /{id}` removes a certificate.
+  Both return `204` on success.
+
+Invalid inputs and rejected challenges can return `400`. Missing resources return
+`404`, conflicts and missing connections `409`, other upstream failures `502` and
+timeouts `504`. Issuance and renewal may take minutes. If a request times out,
+refresh before retrying because NPM can finish after the client disconnects.
+
 ### User containers
 Users create and change containers only through a tenant spec, which the server turns into
 Docker's settings itself (api/tenant.go). Admins may use these routes too; the admin spec
@@ -1360,7 +1393,16 @@ one after the other. The body:
 | `container.healthy` | the health check of a container notified as unhealthy turns healthy (up to a day after the notice's hour) | `container` | after the next `container.unhealthy` |
 | `agent.offline` | an agent environment that has connected before stays offline for 2 minutes | — | once a day while it stays offline; after it was back online, at the next outage |
 | `agent.online` | an agent notified as offline is back online | — | after the next `agent.offline` |
+| `certificate.expiring` | NPM certificate expires in 14 days or less, including expired certificates | `certificate` with `id` and `expires_on` | once per 24 hours per environment, certificate and expiry |
+| `certificate.renewal_failed` | a renewal request through nudge fails | `certificate` with `id` | immediately on each failed request |
 | `test` | `POST /api/v1/webhooks/{id}/test` | — | — |
+
+Both certificate events are opt-in. The payload also includes the environment.
+nudge checks live certificates on startup and hourly while an enabled webhook
+subscribes to expiry alerts. Missing or unparseable dates are skipped. NPM logs
+its own scheduled renewal failures internally, so nudge cannot report those
+attempts directly. A failed manual request does not prove the certificate stayed
+unchanged, especially after a timeout.
 
 Containers are watched through each online environment's Docker events (the stream the
 events WebSocket uses); environments are looked at every 30 seconds, so events while a

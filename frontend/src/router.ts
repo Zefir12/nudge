@@ -101,6 +101,11 @@ export function createAppRouter(history: RouterHistory) {
         meta: { users: true },
       },
       {
+        path: '/env/:env/certificates',
+        name: 'certificates',
+        component: () => import('./views/CertificatesView.vue'),
+      },
+      {
         path: '/env/:env/proxy-hosts',
         name: 'proxy-hosts',
         component: () => import('./views/ProxyHostsView.vue'),

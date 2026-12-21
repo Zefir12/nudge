@@ -253,6 +253,8 @@ func serve(ctx context.Context, cfg config.Server, log *slog.Logger) (err error)
 	wg.Go(func() { auditSvc.RunCleanup(cleanupCtx, time.Hour) })
 	hooks := notify.New(notify.Options{DB: st.DB(), Box: box, Log: log, Version: version.Version})
 	wg.Go(func() { hooks.Run(cleanupCtx) })
+	npmService := npm.New(st.DB(), box)
+	wg.Go(func() { hooks.WatchCertificates(cleanupCtx, envs, npmService) })
 	// One Docker event stream per environment serves the UI and the notifications.
 	hub := events.New(events.Options{Context: ctx, Log: log})
 	watcher := notify.NewWatcher(notify.WatchOptions{Envs: envs, Hub: hub, Send: hooks, Log: log})
@@ -320,7 +322,7 @@ func serve(ctx context.Context, cfg config.Server, log *slog.Logger) (err error)
 			Envs:    envs,
 
 			Registries:   regs,
-			NPM:          npm.New(st.DB(), box),
+			NPM:          npmService,
 			Audit:        auditSvc,
 			Updates:      upd,
 			Webhooks:     hooks,

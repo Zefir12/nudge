@@ -59,7 +59,9 @@ func (s *server) npmError(w http.ResponseWriter, err error) {
 		s.writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, npm.ErrPermission):
 		s.writeError(w, http.StatusBadGateway, err.Error())
-	case errors.Is(err, npm.ErrInvalidHost), errors.Is(err, npm.ErrInput), errors.Is(err, npm.ErrPassword):
+	case errors.Is(err, npm.ErrUpload):
+		s.writeError(w, http.StatusBadGateway, err.Error())
+	case errors.Is(err, npm.ErrCertificate), errors.Is(err, npm.ErrKeyPair), errors.Is(err, npm.ErrInvalidHost), errors.Is(err, npm.ErrInput), errors.Is(err, npm.ErrPassword):
 		s.writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, npm.ErrTimeout):
 		s.writeError(w, http.StatusGatewayTimeout, err.Error())
