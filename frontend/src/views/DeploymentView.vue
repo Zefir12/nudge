@@ -32,6 +32,8 @@ import DeploymentHealthForm from '../components/DeploymentHealthForm.vue';
 import DeploySnippets from '../components/DeploySnippets.vue';
 import FoldCard from '../components/FoldCard.vue';
 import IconPicker from '../components/IconPicker.vue';
+import RolloutCard from '../components/RolloutCard.vue';
+import { currentUser } from '../session';
 import { formatDate, shortId } from '../format';
 
 const route = useRoute();
@@ -44,6 +46,7 @@ const tokens = ref<DeployToken[]>([]);
 const members = ref<DeploymentMember[]>([]);
 const error = ref('');
 const busy = ref(false);
+const managed = ref(false);
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const can = (a: DeploymentAction) => deployment.value?.can.includes(a) ?? false;
@@ -96,7 +99,14 @@ watch(underWay, (on) => {
     : undefined;
 });
 onUnmounted(() => clearInterval(poll));
-watch(name, load, { immediate: true });
+watch(
+  name,
+  () => {
+    managed.value = false;
+    void load();
+  },
+  { immediate: true },
+);
 
 // Deploy: one optional value per variable; empty ones are left as they are.
 const values = ref<Record<string, string>>({});
@@ -213,7 +223,13 @@ function imagesLabel(images: string) {
       · your role: {{ deployment.role || 'admin' }}
     </p>
 
-    <FoldCard v-if="can('deploy')" fold-id="deployment.deploy">
+    <RolloutCard
+      v-if="currentUser?.admin && deployment.name === name"
+      :key="name"
+      :deployment="deployment"
+      @managed="managed = $event"
+    />
+    <FoldCard v-if="can('deploy') && !managed" fold-id="deployment.deploy">
       <template #title>Deploy</template>
       <form class="row" @submit.prevent="onDeploy">
         <label v-for="v in deployment.variables" :key="v">
