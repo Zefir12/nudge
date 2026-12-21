@@ -1,14 +1,18 @@
 # Runs the same checks as `make test lint` (backend/ and frontend/). The Makefile wraps the
 # tools in `docker run`, which the runner can't use (no Docker socket), so the jobs run
-# them directly in the same images the Makefile uses.
-# Go modules, Go's build cache, golangci-lint's cache and npm's download cache are kept in
-# the runner's cache (actions/cache), keyed on the lock files. A PR's entries are scoped to
-# that PR, but every PR can read the ones saved on develop (the default branch), so ci also
-# runs on pushes to develop: that run seeds the caches and a PR's first run starts warm.
-# Without it every PR compiled all dependencies with -race and type-checked them for lint
-# from scratch, on the same runner host at once, which starved the tests' own timeouts.
-# An entry isn't updated once saved: the build cache holds the dependencies, which is where
-# most of the compile time goes, and our own packages are rebuilt each run.
+# them directly: test and lint in the CI image (.forgejo/ci/Dockerfile, pushed by
+# ci-image.yaml: Go, golangci-lint and Node for the actions), web and rules in the node
+# image the Makefile uses.
+#
+# Go caches: on a runner that allows it, test and lint mount the `nudge-ci-go` volume at
+# /ci-cache and keep Go's module and build caches (and golangci-lint's) there, shared
+# between runs and jobs, with nothing to download or save (Go's caches are safe for
+# concurrent use and trim themselves). The runner only mounts volumes its `valid_volumes`
+# lists and silently drops the others; docs/ci.md has the runner config. Without the
+# mount the jobs fall back to the runner's cache (actions/cache) for the modules only:
+# the build cache tarball was ~750 MB and took longer to restore than to rebuild. ci also
+# runs on pushes to develop, so that fallback entry is seeded there and a PR's first run
+# can read it.
 #
 # test, lint and web run in parallel on a shared runner host. go test -race holds the
 # timing-sensitive tests, so it gets every CPU; lint and the frontend tests take half each
@@ -31,36 +35,56 @@ jobs:
   test:
     name: test (go test -race)
     runs-on: docker
-    timeout-minutes: 10
+    timeout-minutes: 20
     container:
-      image: golang:1.27.5 # keep in sync with backend/go.mod, Dockerfile and the Makefile
+      # ci-image.yaml pushes this tag; change it with .forgejo/ci/Dockerfile's versions.
+      image: registrydedic.zefirlabs.net/nudge-ci:go1.27.5-lint2.15.0
+      # The registry rejects anonymous pulls. By choice these are the same push-capable
+      # REGISTRY_* secrets ci-image.yaml pushes with, not a separate pull-only account.
+      credentials:
+        username: ${{ secrets.REGISTRY_USER }}
+        password: ${{ secrets.REGISTRY_PASSWORD }}
+      volumes:
+        - nudge-ci-go:/ci-cache
     defaults:
       run:
         working-directory: backend
     steps:
-      # The Go image has no Node, which JavaScript actions such as checkout need.
-      - name: Install Node for actions
-        working-directory: /
-        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends nodejs
-
       - name: Checkout
         uses: https://data.forgejo.org/actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      - name: Go cache
+      # Uses the runner's volume when it was mounted (see the top).
+      - name: Go cache location
+        id: gocache
+        run: |
+          if awk '$5 == "/ci-cache" { found = 1 } END { exit !found }' /proc/self/mountinfo; then
+            echo "GOMODCACHE=/ci-cache/mod" >> "$FORGEJO_ENV"
+            echo "GOCACHE=/ci-cache/build" >> "$FORGEJO_ENV"
+            echo "volume=true" >> "$FORGEJO_OUTPUT"
+            echo "Go caches on the runner volume"
+          else
+            echo "volume=false" >> "$FORGEJO_OUTPUT"
+            echo "no runner volume at /ci-cache: modules from actions/cache, cold build cache"
+          fi
+
+      - name: Go modules cache (fallback)
+        if: steps.gocache.outputs.volume != 'true'
         uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: |
-            /go/pkg/mod
-            /root/.cache/go-build
-          key: go-test-${{ hashFiles('backend/go.sum') }}
+          path: /go/pkg/mod
+          key: go-mod-${{ hashFiles('backend/go.sum') }}
 
       - name: Download modules
         run: go mod download
 
       # No separate `go build ./...`: go test compiles every package (each one is either
       # tested or imported by a test), and lint type-checks them all.
+      # -timeout makes a hung test panic with every goroutine's stack and the test's name
+      # well before the step's limit, and the step's limit ends before the job's, so a
+      # hang shows up in this step's log rather than as a killed job.
       - name: Tests
-        run: go test -race ./...
+        timeout-minutes: 10
+        run: go test -race -timeout 8m ./...
 
       - name: Version script tests
         run: sh ../scripts/version_test.sh
@@ -74,28 +98,45 @@ jobs:
   lint:
     name: lint (golangci-lint)
     runs-on: docker
-    timeout-minutes: 10
+    timeout-minutes: 20
     container:
-      image: golangci/golangci-lint:v2.15.0 # keep in sync with the Makefile
+      # Same image and volume as test.
+      image: registrydedic.zefirlabs.net/nudge-ci:go1.27.5-lint2.15.0
+      # The registry rejects anonymous pulls. By choice these are the same push-capable
+      # REGISTRY_* secrets ci-image.yaml pushes with, not a separate pull-only account.
+      credentials:
+        username: ${{ secrets.REGISTRY_USER }}
+        password: ${{ secrets.REGISTRY_PASSWORD }}
+      volumes:
+        - nudge-ci-go:/ci-cache
     defaults:
       run:
         working-directory: backend
     steps:
-      - name: Install Node for actions
-        working-directory: /
-        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends nodejs
-
       - name: Checkout
         uses: https://data.forgejo.org/actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      - name: Go and lint cache
+      - name: Go cache location
+        id: gocache
+        run: |
+          if awk '$5 == "/ci-cache" { found = 1 } END { exit !found }' /proc/self/mountinfo; then
+            echo "GOMODCACHE=/ci-cache/mod" >> "$FORGEJO_ENV"
+            echo "GOCACHE=/ci-cache/build" >> "$FORGEJO_ENV"
+            echo "GOLANGCI_LINT_CACHE=/ci-cache/golangci-lint" >> "$FORGEJO_ENV"
+            echo "volume=true" >> "$FORGEJO_OUTPUT"
+            echo "Go and lint caches on the runner volume"
+          else
+            echo "volume=false" >> "$FORGEJO_OUTPUT"
+            echo "no runner volume at /ci-cache: modules from actions/cache, cold caches"
+          fi
+
+      # The same entry as test's.
+      - name: Go modules cache (fallback)
+        if: steps.gocache.outputs.volume != 'true'
         uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: |
-            /go/pkg/mod
-            /root/.cache/go-build
-            /root/.cache/golangci-lint
-          key: go-lint-${{ hashFiles('backend/go.sum', 'backend/.golangci.yml') }}
+          path: /go/pkg/mod
+          key: go-mod-${{ hashFiles('backend/go.sum') }}
 
       # Half the CPUs: the test job runs alongside on the same host (see the top).
       - name: Lint

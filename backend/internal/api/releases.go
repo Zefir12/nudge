@@ -104,6 +104,7 @@ func (s *server) serveReleases(w http.ResponseWriter, r *http.Request, c deployC
 			return
 		}
 		source = rel.Source
+		c.req.RetryOf = rel.ID
 	} else if r.Method == http.MethodGet {
 		ids, err := s.deployments.ReleaseIDs(ctx, c.d.ID)
 		if err != nil {
@@ -188,7 +189,11 @@ func (s *server) waitForRollout(ctx context.Context, d deployments.Deployment, c
 	defer tick.Stop()
 	for {
 		job, err := s.rollouts.Load(ctx, d.ID)
-		if err != nil || job.Status.Candidate != candidate {
+		if err != nil {
+			s.log.Warn("load rollout for release", "deployment", d.ID, "error", err)
+			return deployments.Outcome{Status: deployments.StatusFailed, Error: "could not load rollout status"}
+		}
+		if job.Status.Candidate != candidate {
 			break
 		}
 		switch job.Status.Phase {

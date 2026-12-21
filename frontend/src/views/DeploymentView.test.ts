@@ -150,10 +150,13 @@ describe('DeploymentView', () => {
     });
     const { wrapper } = await mountView();
     await wrapper.find('input[name="token-name"]').setValue('ci');
+    await wrapper.get('input[name="token-targets"]').setValue('one, two,');
     // The forms: deploy, token, member, settings.
     await wrapper.findAll('form')[1]?.trigger('submit');
     await flushPromises();
-    expect(posts(fetch, '/deployments/shop/tokens')).toHaveLength(1);
+    expect(JSON.parse(String(posts(fetch, '/deployments/shop/tokens')[0]?.[1]?.body))).toMatchObject({
+      targets: ['one', 'two'],
+    });
     expect(wrapper.find('.secret').text()).toBe('nudge_dt_ABCDsecret');
     // Find the token card independently of the order of the other cards.
     const tokensToggle = wrapper
@@ -293,9 +296,15 @@ describe('DeploymentView', () => {
     });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { wrapper, router } = await mountView();
+    const navigation = new Promise<void>((resolve) => {
+      const stop = router.afterEach(() => {
+        stop();
+        resolve();
+      });
+    });
     await button(wrapper, 'Delete deployment')?.trigger('click');
     await flushPromises();
-    // The list view's chunk loads first.
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('deployments'));
+    await navigation;
+    expect(router.currentRoute.value.name).toBe('deployments');
   });
 });

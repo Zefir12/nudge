@@ -27,7 +27,7 @@ import (
 	"git.zefirlabs.net/zefir/nudge/backend/internal/oidcproviders"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/registries"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/secretbox"
-	"git.zefirlabs.net/zefir/nudge/backend/internal/store"
+	"git.zefirlabs.net/zefir/nudge/backend/internal/store/storetest"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/updates"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/usage"
 )
@@ -59,11 +59,7 @@ func newTestHandlerOpts(t *testing.T, connect environments.ConnectFunc, mod func
 // if not nil.
 func newTestHandlerSSO(t *testing.T, connect environments.ConnectFunc, ssoMod func(*oidcproviders.Options), mod func(*Options)) (http.Handler, *auth.Service, *sql.DB) {
 	t.Helper()
-	st, err := store.Open(context.Background(), t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st := storetest.Open(t, t.TempDir())
 	now := time.Unix(1_700_000_000, 0)
 	svc := auth.New(auth.Options{
 		DB:         st.DB(),

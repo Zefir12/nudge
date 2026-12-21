@@ -37,3 +37,45 @@ it('previews the selected target and invalidates it on edits', async () => {
   expect(w.text()).not.toContain('Deploy 1 selected');
   w.unmount();
 });
+
+it('ignores a slower response for the previous environment', async () => {
+  const fetch = stubApi({
+    'GET /deployments/shop/targets': {
+      body: {
+        default: { name: 'default', stack: 'shop', environment: 1, variables: [] },
+        targets: [],
+        groups: {},
+      },
+    },
+    'GET /deployments/shop/releases': { body: [] },
+    'GET /environments': {
+      body: [
+        { id: 1, name: 'First' },
+        { id: 2, name: 'Second' },
+      ],
+    },
+    'GET /environments/2/stacks': { body: [{ name: 'current' }] },
+  });
+  const w = mount(ReleaseCard, { props: { name: 'shop', admin: true, deploy: true } });
+  await w
+    .findAll('button')
+    .find((b) => b.text() === 'View targets and history')!
+    .trigger('click');
+  await flushPromises();
+  let finish!: (r: Response) => void;
+  fetch.mockImplementationOnce(
+    () =>
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const env = w.get('details select');
+  await env.setValue('1');
+  await env.setValue('2');
+  await flushPromises();
+  finish(new Response(JSON.stringify([{ name: 'stale' }])));
+  await flushPromises();
+  expect(w.get('details').text()).toContain('current');
+  expect(w.get('details').text()).not.toContain('stale');
+  w.unmount();
+});
