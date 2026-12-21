@@ -125,3 +125,65 @@ recreated with identical settings. Serialize changes to the host and its
 connection for the entire handoff. Reconcile ambiguous writes and confirm
 live routing before any manual recovery. Never retire Blue based solely on
 the NPM update response.
+
+## Application lifecycle HTTP protocol v1
+
+`lifecycle.New` builds an outbound application step for `npm.Service.WithRoute`.
+These are private endpoints implemented by each participating application.
+Nudge does not expose them on its management API. The adapter has no live
+deployment caller yet.
+
+Provide two distinct trusted HTTPS origins without a path, query, user info
+or fragment, separate bearer tokens, the immutable release IDs, deployment
+ID and a positive per-request timeout. Each origin must reach exactly one
+release throughout the handoff, even after the public route switches. Use
+certificates trusted by the Nudge host. Do not expose the control endpoints
+through NPM. The client bypasses environment proxies and rejects redirects.
+The caller also sets an overall deadline.
+
+Each command is a JSON POST to `/internal/nudge/v1/handoff/{action}` with
+`Authorization: Bearer <release-specific token>`. For example, Nudge requests
+a transfer from Blue with this body.
+
+```json
+{
+  "handoff_id": 41,
+  "deployment_id": 7,
+  "source": "release-blue",
+  "target": "release-green",
+  "release": "release-blue",
+  "action": "transfer",
+  "snapshot": "game-set-91"
+}
+```
+
+Return HTTP 200 and a single JSON object of at most 16 KiB. Echo every
+request field and add `state`. Snapshot IDs are opaque, immutable references,
+never snapshot contents or credentials. A freeze or status request omits
+`snapshot`. Return the actual snapshot ID for a frozen, verified or activated
+release. Status must inspect durable state without mutating it.
+
+| Phase | Commands in order | Required result |
+| --- | --- | --- |
+| prepare | Target prepare, source prepare | Target passive, source prepared |
+| freeze | Source freeze | frozen with a nonempty snapshot ID |
+| transfer | Source status, source transfer with that ID | frozen, then transferred after passive import |
+| verify | Source status, target verify with that ID | frozen, then verified with the same ID |
+| activate | Source status, target status, then target activate only if verified | Source frozen and target verified or already active on the same snapshot. Activation must return active with that ID. |
+| abort | Target abort, then source abort | Target discarded and fenced before source returns active |
+
+Both peers must bind the release pair and immutable snapshot to the handoff
+ID. Do not merely echo a proposed snapshot ID. Verify must independently check
+the imported data, schema and completeness. The source resolves the target ID
+through a trusted peer registry and transfers directly using application-owned
+authentication. The releases must establish this mapping before preparation.
+Nudge supplies neither a transfer URL nor the other release's token.
+
+Each application must reject stale or superseded commands and implement the
+durable fencing rules above. A target that never received a snapshot must
+still record the abort before acknowledging discarded. An active target must
+refuse abort. If activation succeeded but the reply was lost, retrying reads
+both statuses and accepts a matching active target without a second activation.
+A missing fence, unknown state, timeout or mismatched reply cannot confirm
+activation. Keep the source frozen and reconcile. A successful response must
+describe completed work. Background acceptance with HTTP 202 is unsupported.
