@@ -665,6 +665,56 @@ export interface NetworkDetail extends Network {
 const enc = encodeURIComponent;
 const envPath = (env: string, rest: string) => `/environments/${enc(env)}${rest}`;
 
+export interface ProxyTarget {
+  forward_scheme: 'http' | 'https';
+  forward_host: string;
+  forward_port: number;
+  advanced_config: string;
+}
+export interface ProxyLocation extends ProxyTarget {
+  id?: number;
+  path: string;
+  forward_path?: string;
+  access_list_id?: number;
+}
+export interface ProxyHostInput extends ProxyTarget {
+  domain_names: string[];
+  locations: ProxyLocation[];
+  ssl_forced: boolean;
+  hsts_enabled: boolean;
+  hsts_subdomains: boolean;
+  http2_support: boolean;
+  trust_forwarded_proto: boolean;
+  block_exploits: boolean;
+  caching_enabled: boolean;
+  allow_websocket_upgrade: boolean;
+  certificate_id: number;
+  access_list_id: number;
+}
+export interface ProxyHost extends ProxyHostInput {
+  id: number;
+  enabled: boolean;
+  meta: { nginx_online?: boolean };
+}
+export interface ProxyChoices {
+  certificates: { id: number; nice_name: string; domain_names: string[] }[];
+  access_lists: { id: number; name: string }[];
+}
+const proxyPath = (env: string) => envPath(env, '/npm/proxy-hosts');
+export const listProxyHosts = (env: string) => apiFetch<ProxyHost[]>(proxyPath(env));
+export const getProxyHost = (env: string, id: number) => apiFetch<ProxyHost>(proxyPath(env) + '/' + id);
+export const proxyChoices = (env: string) => apiFetch<ProxyChoices>(proxyPath(env) + '/choices');
+export const saveProxyHost = (env: string, id: number | undefined, input: ProxyHostInput) =>
+  id === undefined
+    ? apiFetch<ProxyHost>(proxyPath(env), post(input))
+    : apiFetch<ProxyHost>(proxyPath(env) + '/' + id, { method: 'PUT', body: JSON.stringify(input) });
+export const changeProxyHost = (env: string, id: number, action: 'enable' | 'disable' | 'delete') => {
+  const path = proxyPath(env) + '/' + id;
+  return action === 'delete'
+    ? apiFetch<void>(path, { method: 'DELETE' })
+    : apiFetch<void>(path + '/' + action, { method: 'POST' });
+};
+
 export const listContainers = (env: string) => apiFetch<ContainerSummary[]>(envPath(env, '/containers'));
 export const getContainer = (env: string, id: string) =>
   apiFetch<ContainerDetail>(envPath(env, `/containers/${enc(id)}`));

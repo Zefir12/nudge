@@ -100,6 +100,11 @@ export function createAppRouter(history: RouterHistory) {
         component: () => import('./views/NetworkView.vue'),
         meta: { users: true },
       },
+      {
+        path: '/env/:env/proxy-hosts',
+        name: 'proxy-hosts',
+        component: () => import('./views/ProxyHostsView.vue'),
+      },
       { path: '/env/:env/stacks', name: 'stacks', component: () => import('./views/StacksView.vue') },
       // Not under stacks/: "new" is a valid stack name.
       { path: '/env/:env/new-stack', name: 'stack-new', component: () => import('./views/StackNewView.vue') },

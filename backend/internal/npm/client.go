@@ -43,6 +43,10 @@ func (c *Client) request(ctx context.Context, path, bearer string, body []byte, 
 	if body != nil {
 		method = http.MethodPost
 	}
+	return c.exchange(ctx, method, path, bearer, body, result)
+}
+
+func (c *Client) exchange(ctx context.Context, method, path, bearer string, body []byte, result any) error {
 	req, err := http.NewRequestWithContext(ctx, method, c.settings.URL+"/api/"+path, bytes.NewReader(body))
 	if err != nil {
 		return ErrConnection
@@ -66,15 +70,30 @@ func (c *Client) request(ctx context.Context, path, bearer string, body []byte, 
 	if path == "tokens" && (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
 		return ErrLogin
 	}
-	if resp.StatusCode != http.StatusOK {
+	if path != "tokens" && path != "" {
+		switch resp.StatusCode {
+		case http.StatusBadRequest, http.StatusUnprocessableEntity:
+			return ErrInvalidHost
+		case http.StatusForbidden:
+			return ErrPermission
+		case http.StatusNotFound:
+			return ErrMissing
+		case http.StatusConflict:
+			return ErrConflict
+		}
+	}
+	if resp.StatusCode != http.StatusOK && (method != http.MethodPost || resp.StatusCode != http.StatusCreated) {
 		return ErrConnection
 	}
-	const limit = 64 << 10
+	limit := int64(64 << 10)
+	if path != "" && path != "tokens" {
+		limit = 8 << 20
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if errors.Is(err, context.DeadlineExceeded) {
 		return ErrTimeout
 	}
-	if err != nil || len(data) > limit || json.Unmarshal(data, result) != nil {
+	if err != nil || int64(len(data)) > limit || json.Unmarshal(data, result) != nil {
 		return ErrConnection
 	}
 	return nil

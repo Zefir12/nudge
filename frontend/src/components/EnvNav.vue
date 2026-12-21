@@ -17,6 +17,7 @@ const route = useRoute();
 const sections = [
   { name: 'env', label: 'Overview', users: true, icon: 'M12 14l4-4M3.3 19a10 10 0 1 1 17.4 0' },
   { name: 'stacks', label: 'Stacks', icon: 'M12 2L2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5' },
+  { name: 'proxy-hosts', label: 'Proxy hosts', icon: 'M3 5h10v6H3zM11 13h10v6H11zM16 5h5v5M3 14v5h5' },
   {
     name: 'containers',
     label: 'Containers',
