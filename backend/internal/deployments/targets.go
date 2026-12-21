@@ -73,11 +73,11 @@ func (s *Service) ReplaceTargets(ctx context.Context, d Deployment, c Configurat
 	if err != nil {
 		return err
 	}
-	if len(c.Targets) > 99 || len(c.Groups) > 100 || c.Targets == nil {
-		return &InputError{Msg: "supply a targets array with at most 99 entries and up to 100 groups"}
+	if err := c.Validate(); err != nil {
+		return err
 	}
-	if _, err := (Selection{All: true}).Resolve(c.Names(), c.Groups); err != nil {
-		return &InputError{Msg: err.Error()}
+	if old.Revision != c.Revision {
+		return &InputError{Msg: "target configuration changed, reload before saving"}
 	}
 	type binding struct {
 		env   int64
@@ -119,7 +119,11 @@ func (s *Service) ReplaceTargets(ctx context.Context, d Deployment, c Configurat
 	if err != nil {
 		return err
 	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 || old.Revision != c.Revision {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
 		return &InputError{Msg: "target configuration changed, reload before saving"}
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM deployment_targets WHERE deployment_id=?", d.ID); err != nil {
@@ -143,4 +147,34 @@ func (s *Service) StackBound(ctx context.Context, env int64, stack string) (bool
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM deployment_targets WHERE environment_id=? AND stack=?
 		UNION ALL SELECT 1 FROM deployments WHERE environment_id=? AND stack=?)`, env, stack, env, stack).Scan(&bound)
 	return bound, err
+}
+
+// Validate bounds the configuration before opening files or acquiring stack locks.
+func (c Configuration) Validate() error {
+	if len(c.Targets) > 99 || len(c.Groups) > 100 || c.Targets == nil {
+		return &InputError{Msg: "supply a targets array with at most 99 entries and up to 100 groups"}
+	}
+	if _, err := (Selection{All: true}).Resolve(c.Names(), c.Groups); err != nil {
+		return &InputError{Msg: err.Error()}
+	}
+
+	for name, members := range c.Groups {
+		if len(members) > 100 {
+			return &InputError{Msg: "too many group members"}
+		}
+		for _, target := range c.Names() {
+			if target == name {
+				return &InputError{Msg: "group name conflicts with a target"}
+			}
+		}
+	}
+	return nil
+}
+
+// EnvironmentBound checks additional bindings before deleting any stack files.
+// The caller holds the environment lock, excluding concurrent attachments.
+func (s *Service) EnvironmentBound(ctx context.Context, id int64) (bool, error) {
+	var found bool
+	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM deployment_targets WHERE environment_id=?)", id).Scan(&found)
+	return found, err
 }

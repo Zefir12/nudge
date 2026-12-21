@@ -129,6 +129,17 @@ func (s *server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusConflict, environments.ErrLocal.Error())
 		return
 	}
+	if s.deployments != nil {
+		bound, err := s.deployments.EnvironmentBound(r.Context(), id)
+		if err != nil {
+			s.internalError(w, "check deployment targets", err)
+			return
+		}
+		if bound {
+			s.writeError(w, http.StatusConflict, "detach deployment targets before deleting this environment")
+			return
+		}
+	}
 	// Files first: ids can be reused, so a later environment must never find these.
 	if s.stacksDir != "" {
 		if err := os.RemoveAll(filepath.Join(s.stacksDir, strconv.FormatInt(id, 10))); err != nil { // #nosec G703 -- id is a number
