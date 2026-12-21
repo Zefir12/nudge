@@ -338,6 +338,29 @@ the host answered (updated at most once a minute, `null` if it never did).
 (`mem_total` in bytes). Only these fields are passed on; Docker's proxy and registry
 settings are not.
 
+### Nginx Proxy Manager connections
+
+Admin only. The nudge server contacts NPM directly, including for agent environments.
+Use the management origin reachable from the server. Prefer HTTPS because plain HTTP
+exposes credentials to anyone able to observe the connection. Supported NPM version
+is 2.17.1. Use a dedicated email/password account without an interactive second factor.
+
+- `GET /api/v1/environments/{env}/npm` returns the saved `url` and `identity` (both
+  empty before setup). It does not contact NPM.
+- `PUT /api/v1/environments/{env}/npm` takes
+  `{"url":"https://npm.example.org","identity":"bot@example.org","password":"..."}`.
+  Only HTTP(S) origins without embedded credentials, path, query or fragment are accepted.
+  The server checks the version before logging in and saves only after success.
+- `POST /api/v1/environments/{env}/npm/test` accepts the same body, checks the
+  connection and leaves storage unchanged.
+
+Both writes return the tested URL and identity with `200`. Omit the password or send an
+empty value to reuse the saved password for the same environment, URL and account.
+A change of URL or account requires a fresh password. Redirects are refused.
+Passwords, JWTs and raw upstream errors are never returned. Errors include `400` for
+invalid settings or missing credentials, `404` for an unknown environment, `502` for
+version mismatch, authentication failure or invalid upstream response, and `504` for timeout.
+
 ### User containers
 Users create and change containers only through a tenant spec, which the server turns into
 Docker's settings itself (api/tenant.go). Admins may use these routes too; the admin spec
