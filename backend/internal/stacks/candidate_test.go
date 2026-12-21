@@ -2,6 +2,7 @@ package stacks
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -107,7 +108,7 @@ func TestCandidatePreflight(t *testing.T) {
 		}
 	}
 	opts := UpOptions{Wait: time.Second}
-	if c, err := l.provisionCandidate(t.Context(), "blue", Files{Compose: "new"}, opts, nil); !errors.Is(err, ErrExists) || c.Project != "" {
+	if c, err := l.provisionCandidate(t.Context(), "blue", "", Files{Compose: "new"}, opts, nil); !errors.Is(err, ErrExists) || c.Project != "" {
 		t.Fatalf("collision %+v: %v", c, err)
 	}
 	if got, err := d.Read("blue"); err != nil || got != f {
@@ -151,5 +152,54 @@ func TestCandidateRenderFailure(t *testing.T) {
 				t.Fatalf("left draft or project %v: %v", entries, err)
 			}
 		})
+	}
+}
+
+func TestRoutedCandidate(t *testing.T) {
+	t.Parallel()
+	d := NewDir(t.TempDir())
+	calls := 0
+	l := NewLocal(LocalOptions{Dir: d, Exec: func(_ context.Context, cmd Command) (int, error) {
+		calls++
+		if slices.Contains(cmd.Args, "config") {
+			project := cmd.Args[1]
+			_, err := fmt.Fprintf(cmd.Stdout, candidateJSON, project, project)
+			return 0, err
+		}
+		return 0, nil
+	}})
+	opts := UpOptions{Wait: time.Second}
+	f := Files{Compose: "draft"}
+	for _, bad := range []string{"host", "none", "bridge", "../outside", "$NETWORK"} {
+		if _, err := l.ProvisionRoutedCandidate(t.Context(), f, opts, bad, nil); err == nil || calls != 0 {
+			t.Fatalf("accepted network %q", bad)
+		}
+	}
+	c, err := l.ProvisionRoutedCandidate(t.Context(), f, opts, "npm_proxy", nil)
+	if err != nil || c.Service != c.Project || calls != 2 {
+		t.Fatalf("routed candidate %+v: %v", c, err)
+	}
+	saved, err := d.Read(c.Project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Services map[string]struct {
+			Image    string
+			Networks map[string]json.RawMessage
+		}
+		Networks map[string]struct {
+			External bool
+			Name     string
+		}
+	}
+	if err := json.Unmarshal([]byte(saved.Compose), &got); err != nil {
+		t.Fatal(err)
+	}
+	app := got.Services[c.Project]
+	if len(got.Services) != 1 || app.Image != "web:2" || string(app.Networks["proxy"]) != "null" ||
+		string(app.Networks["default"]) != "null" || !got.Networks["proxy"].External ||
+		got.Networks["proxy"].Name != "npm_proxy" || got.Networks["default"].Name != c.Project+"_default" {
+		t.Fatalf("unexpected proxy config %+v", got)
 	}
 }

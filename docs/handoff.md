@@ -85,3 +85,43 @@ If startup fails with a nonempty project name, the runner may have created
 resources. Keep that identity for cleanup. After confirming the candidate
 never acquired ownership, call Down without removing volumes, then Remove
 only after Down succeeds. Never clean up a project on a name collision.
+
+## Switching a linked NPM proxy host
+
+The optional internal adapter supports one enabled proxy host linked to the
+deployment's environment, stack and logical service. Both releases must use
+the same upstream scheme and port. Hosts with cache enabled, custom locations
+or advanced directives are unsupported because those settings can bypass the
+selected upstream. No public deployment action uses this adapter yet.
+
+1. Select an existing trusted user-defined Docker network shared with NPM.
+   Call `Local.ProvisionRoutedCandidate` with that network. An empty network
+   keeps the existing private-only behavior. With a network selected, Nudge
+   keeps the private network and changes the Compose service name to the
+   random project name before adding the external network. Use the returned
+   service name for Docker DNS. No host port is published. Only attach
+   trusted applications because other network members can reach the service.
+2. Before freezing Blue, check candidate readiness and connectivity from the
+   proxy network. Pin the saved NPM connection settings, deployment ID,
+   original stack service link, source release ID, candidate project and the
+   approved live host in an immutable HandoffRoute. Keep the same plan for
+   recovery. The handoff journal itself stores only release IDs and phase
+   metadata. The future caller must persist the plan separately.
+3. Wrap the application step with `npm.Service.WithRoute`. Supply a probe
+   that sends an uncached request through the real proxy and checks the
+   expected release ID while the application is still passive or frozen.
+   An HTTP 200 alone is insufficient. Use the candidate project as the
+   target release ID and the original stack service for the NPM association.
+4. During switch and restore the adapter checks the link and compares the
+   live host with the pinned configuration. It changes only forward_host,
+   reads the host back, requires nginx_online and runs the probe. Repeating
+   a completed step probes again without another write. A failed switch
+   triggers restore. An unconfirmed restore keeps the source frozen.
+   Existing WebSockets still need application-managed reconnects.
+
+NPM updates are read/modify/write operations. The adapter cannot lock out an
+external editor, fence a delayed upstream request or detect a deleted host
+recreated with identical settings. Serialize changes to the host and its
+connection for the entire handoff. Reconcile ambiguous writes and confirm
+live routing before any manual recovery. Never retire Blue based solely on
+the NPM update response.

@@ -24,12 +24,21 @@ type Candidate struct {
 // ProvisionCandidate starts a dedicated application-only release. The caller
 // must supply a passive application and exclude edits until provisioning ends.
 func (l *Local) ProvisionCandidate(ctx context.Context, f Files, opts UpOptions, out func(Line)) (Candidate, error) {
-	var id [16]byte
-	rand.Read(id[:])
-	return l.provisionCandidate(ctx, "nudge-release-"+hex.EncodeToString(id[:]), f, opts, out)
+	return l.ProvisionRoutedCandidate(ctx, f, opts, "", out)
 }
 
-func (l *Local) provisionCandidate(ctx context.Context, project string, f Files, opts UpOptions, out func(Line)) (Candidate, error) {
+// ProvisionRoutedCandidate optionally adds the candidate to an existing,
+// operator-selected proxy network. The application cannot choose its alias.
+func (l *Local) ProvisionRoutedCandidate(ctx context.Context, f Files, opts UpOptions, network string, out func(Line)) (Candidate, error) {
+	if network != "" && (!ValidName(network) || network == "host" || network == "none" || network == "bridge") {
+		return Candidate{}, errors.New("invalid candidate proxy network")
+	}
+	var id [16]byte
+	rand.Read(id[:])
+	return l.provisionCandidate(ctx, "nudge-release-"+hex.EncodeToString(id[:]), network, f, opts, out)
+}
+
+func (l *Local) provisionCandidate(ctx context.Context, project, network string, f Files, opts UpOptions, out func(Line)) (Candidate, error) {
 	if opts.Wait < time.Second || opts.Wait > 30*time.Minute || opts.Wait%time.Second != 0 {
 		return Candidate{}, errors.New("candidate wait must be 1 to 1800 whole seconds")
 	}
@@ -64,8 +73,16 @@ func (l *Local) provisionCandidate(ctx context.Context, project string, f Files,
 	if err != nil {
 		return Candidate{}, err
 	}
+	rendered := buf.String()
+	if network != "" {
+		rendered, err = proxyProject(project, service, network, buf.Bytes())
+		if err != nil {
+			return Candidate{}, err
+		}
+		service = project
+	}
 	// Compose interpolates values again when it reads the frozen JSON.
-	files := Files{Compose: strings.ReplaceAll(buf.String(), "$", "$$")}
+	files := Files{Compose: strings.ReplaceAll(rendered, "$", "$$")}
 	if err := l.dir.Create(project, files); err != nil {
 		return Candidate{}, fmt.Errorf("create candidate: %w", err)
 	}
@@ -124,4 +141,28 @@ func candidateService(project string, raw []byte) (string, error) {
 		return name, nil
 	}
 	return "", invalid
+}
+
+// proxyProject runs only after candidateService has verified the private
+// definition. Compose advertises a service name as an alias on every network,
+// so adding an alias alone would still send some requests to the wrong release.
+func proxyProject(project, service, network string, raw []byte) (string, error) {
+	var config struct {
+		Name     string                                `json:"name"`
+		Services map[string]map[string]json.RawMessage `json:"services"`
+		Networks map[string]any                        `json:"networks"`
+	}
+	if err := json.Unmarshal(raw, &config); err != nil {
+		return "", errors.New("invalid candidate project")
+	}
+	app := config.Services[service]
+	delete(config.Services, service)
+	app["networks"] = json.RawMessage(`{"default":null,"proxy":null}`)
+	config.Services[project] = app
+	config.Networks["proxy"] = map[string]any{"external": true, "name": network}
+	data, err := json.Marshal(config)
+	if err != nil {
+		return "", fmt.Errorf("render routed candidate: %w", err)
+	}
+	return string(data), nil
 }
