@@ -245,3 +245,22 @@ func TestUnsupportedRoute(t *testing.T) {
 		}
 	}
 }
+
+func TestConfirmRouteNeverWrites(t *testing.T) {
+	t.Parallel()
+	s, r, fake := routeFixture(t)
+	if err := s.ConfirmRoute(t.Context(), r); !errors.Is(err, ErrConflict) {
+		t.Fatalf("accepted old route: %v", err)
+	}
+	fake.mu.Lock()
+	fake.host.Host = r.Candidate
+	fake.mu.Unlock()
+	if err := s.ConfirmRoute(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.writes != 0 {
+		t.Fatalf("wrote %d times", fake.writes)
+	}
+}

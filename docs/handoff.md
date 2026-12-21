@@ -187,3 +187,38 @@ both statuses and accepts a matching active target without a second activation.
 A missing fence, unknown state, timeout or mismatched reply cannot confirm
 activation. Keep the source frozen and reconcile. A successful response must
 describe completed work. Background acceptance with HTTP 202 is unsupported.
+
+## Admission drain and retirement
+
+`Controller.DrainStep` keeps existing work on Blue. Prepare has the same
+contract as a live transfer. The journal's freeze phase sends **drain** to
+Blue, which must reply **draining** and reject new admissions while continuing
+existing work. The transfer and verify phases check Blue is draining and Green
+is passive. No snapshot is sent. Once routing succeeds, Nudge rechecks both
+and sends **admit** to a passive Green. It must reply **active**. An already
+active Green is recognized on replay. Before activation, abort fences Green
+and tells Blue to accept new work again.
+
+NPM switches new requests. A WebSocket can stay on Blue while its original
+connection survives. New HTTP requests and reconnects reach Green. Applications
+needing reconnect continuity must provide session routing or use live transfer.
+
+After activation Blue's status reply must include an activity object alongside
+state **draining** (admission drain) or **frozen** (live handoff).
+
+```json
+{"activity":{"sessions":0,"requests":0,"websockets":0,"jobs":0}}
+```
+
+All four counters must be explicit nonnegative integers. Zero means no work
+requiring this release, excluding the status request itself. A positive or
+unknown sample resets the idle grace period. A configured hard deadline can
+end remaining work even if telemetry is missing. Without a deadline only
+confirmed idle samples can permit retirement.
+
+Before retiring, confirm the new application is active, read back the NPM
+route without modifying it and check the release through the public host.
+Retire addresses the old container by its full ID and checks project and
+service labels before stopping and removing it. An already missing container
+is a successful retry. Volumes, the original project definition and unrelated
+services are retained.

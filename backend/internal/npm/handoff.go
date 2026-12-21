@@ -121,3 +121,11 @@ func (s *Service) moveRoute(ctx context.Context, r HandoffRoute, from, to HostIn
 	}
 	return ErrConflict
 }
+
+// ConfirmRoute is a read-only cleanup guard. It never repairs route drift.
+func (s *Service) ConfirmRoute(ctx context.Context, r HandoffRoute) error {
+	target := r.Original.HostInput
+	target.Host = r.Candidate
+	target.Locations = nil
+	return s.moveRoute(ctx, r, target, target)
+}
