@@ -40,6 +40,23 @@ func (s *server) serveReleases(w http.ResponseWriter, r *http.Request, c deployC
 		case http.MethodGet:
 			s.writeJSON(w, http.StatusOK, rel)
 			return
+		case http.MethodPatch:
+			var change struct {
+				Paused *bool `json:"paused"`
+			}
+			if !s.decodeJSON(w, r, &change) {
+				return
+			}
+			if change.Paused == nil {
+				s.writeError(w, http.StatusBadRequest, "paused is required")
+				return
+			}
+			if err := s.deployments.PauseRelease(ctx, c.d.ID, id, *change.Paused); err != nil {
+				s.deploymentError(w, "pause release", err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
 		case http.MethodDelete:
 			if err := s.deployments.CancelPending(ctx, c.d.ID, id); err != nil {
 				s.deploymentError(w, "cancel release", err)
@@ -59,6 +76,21 @@ func (s *server) serveReleases(w http.ResponseWriter, r *http.Request, c deployC
 				req.Targets = append(req.Targets, task.Name)
 				req.Variables[task.Name] = task.Plan.Values
 				ids = append(ids, task.Plan.Target.ID)
+			}
+		}
+		req.After = map[string][]string{}
+		for _, task := range rel.Tasks {
+			if _, ok := req.Variables[task.Name]; !ok {
+				continue
+			}
+			if task.Plan.Candidate != "" {
+				s.writeError(w, http.StatusConflict, "select a new rollout candidate")
+				return
+			}
+			for _, dep := range task.Plan.After {
+				if _, ok := req.Variables[dep]; ok {
+					req.After[task.Name] = append(req.After[task.Name], dep)
+				}
 			}
 		}
 		cfg, err := s.deployments.Targets(ctx, c.d)
@@ -97,6 +129,9 @@ func (s *server) serveReleases(w http.ResponseWriter, r *http.Request, c deployC
 		}
 	}
 	id, err := s.deployments.StartRelease(ctx, c.d, c.req, source, plan, func(ctx context.Context, d deployments.Deployment, run deployments.Run, report deployments.Report) deployments.Outcome {
+		if run.Candidate != "" {
+			return s.waitForRollout(ctx, d, run.Candidate)
+		}
 		return s.deployDeployment(ctx, d, run, c.user, report)
 	})
 	if err != nil {
@@ -144,4 +179,32 @@ func (s *server) streamRelease(w http.ResponseWriter, r *http.Request, c deployC
 		case <-tick.C:
 		}
 	}
+}
+
+// A rollout has its own admin-only creation, sealed credentials and recovery.
+// Observe that exact candidate without running Compose on the managed stack.
+func (s *server) waitForRollout(ctx context.Context, d deployments.Deployment, candidate string) deployments.Outcome {
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
+	for {
+		job, err := s.rollouts.Load(ctx, d.ID)
+		if err != nil || job.Status.Candidate != candidate {
+			break
+		}
+		switch job.Status.Phase {
+		case "complete":
+			if job.Status.Active == candidate {
+				return deployments.Outcome{Status: deployments.StatusSucceeded}
+			}
+			return deployments.Outcome{Status: deployments.StatusFailed, Error: "candidate inactive"}
+		case "failed", "aborted", "idle":
+			return deployments.Outcome{Status: deployments.StatusFailed, Error: "rollout did not complete"}
+		}
+		select {
+		case <-ctx.Done():
+			return deployments.Outcome{Status: deployments.StatusFailed, Error: "rollout wait interrupted"}
+		case <-tick.C:
+		}
+	}
+	return deployments.Outcome{Status: deployments.StatusFailed, Error: "rollout candidate changed"}
 }

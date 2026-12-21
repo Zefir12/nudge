@@ -2049,6 +2049,7 @@ export interface TargetPreview {
   variables_unchanged: boolean;
 }
 export interface Release {
+  paused: boolean;
   id: number;
   actor: string;
   created: string;
@@ -2069,3 +2070,6 @@ export const retryRelease = (name: string, id: number) =>
   apiFetch<{ id: number }>(depPath(name, '/releases/' + id + '/retry'), post({}));
 export const cancelRelease = (name: string, id: number) =>
   apiFetch<void>(depPath(name, '/releases/' + id), { method: 'DELETE' });
+
+export const pauseRelease = (name: string, id: number, paused: boolean) =>
+  apiFetch<void>(depPath(name, '/releases/' + id), { method: 'PATCH', body: JSON.stringify({ paused }) });

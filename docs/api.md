@@ -1782,3 +1782,16 @@ The token-only POST sibling `/webhook` additionally requires X-Nudge-Timestamp
 (Unix seconds within five minutes) and Idempotency-Key (unique per delivery).
 Use HTTPS. The same key and resolved plan return the original release while
 retained. A changed plan under that key is rejected. Use a fresh key for a new build.
+
+### Scheduling release tasks
+Optional release and preview fields include `after` (target to selected prerequisites),
+`canary` (run the first selected target alone), and `batch_size` (1–100 in
+configured order). Cycles and missing selections are rejected. Only successful
+tasks unblock dependants. PATCH a release with `{"paused":true}` or false to
+pause pending tasks or resume. Running operations continue.
+
+Admins may set `rollout_candidate` to an existing local blue/green candidate
+for default. Start the rollout through the admin-only rollout endpoint first.
+The default task waits for that exact candidate to complete and be active.
+No variables can be supplied for that task. Use after to gate dependent stacks.
+All switching, deadlines, draining and recovery remain with the rollout engine.

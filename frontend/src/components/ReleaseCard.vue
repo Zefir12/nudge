@@ -11,6 +11,7 @@ import {
   getRelease,
   retryRelease,
   cancelRelease,
+  pauseRelease,
   type TargetConfig,
   type Release,
   type TargetPreview,
@@ -269,6 +270,18 @@ async function launch(retry?: number) {
           Retry failed targets
         </button>
         <button
+          v-if="deploy && release.status === 'running'"
+          @click="
+            run(async () => {
+              if (release) {
+                await pauseRelease(name, release.id, !release.paused);
+                await show(release.id);
+              }
+            })
+          "
+        >
+          {{ release.paused ? 'Resume' : 'Pause pending' }}</button
+        ><button
           v-if="deploy && release.status === 'running'"
           @click="
             run(async () => {

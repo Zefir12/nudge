@@ -88,6 +88,7 @@ const (
 
 // Run is one deploy request.
 type Run struct {
+	Candidate  string
 	ID         int64
 	Deployment int64
 	// ActorKind is ActorUser or ActorToken, ActorName the username or token name.
