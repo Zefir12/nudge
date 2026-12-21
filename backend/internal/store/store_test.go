@@ -286,11 +286,30 @@ func TestSnapshotDoesNotHoldSharedConnection(t *testing.T) {
 		t.Fatalf("insert in tx: %v", err)
 	}
 
-	snapCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	// Detect a queued acquisition directly. A slow VACUUM is fine, but a
+	// waiter on this pool cannot progress until we release the transaction.
+	snapCtx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	copyPath := filepath.Join(dir, "copy.db")
-	if err := s.Snapshot(snapCtx, copyPath); err != nil {
-		t.Fatalf("Snapshot while the shared connection is busy: %v", err)
+	waits := s.DB().Stats().WaitCount
+	done := make(chan error, 1)
+	go func() { done <- s.Snapshot(snapCtx, copyPath) }()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+snapshot:
+	for {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("Snapshot while the shared connection is busy: %v", err)
+			}
+			break snapshot
+		case <-ticker.C:
+			if s.DB().Stats().WaitCount > waits {
+				cancel()
+				t.Fatalf("Snapshot waited for the shared connection (after cancellation: %v)", <-done)
+			}
+		}
 	}
 
 	cp, err := sql.Open("sqlite", dsn(copyPath))
