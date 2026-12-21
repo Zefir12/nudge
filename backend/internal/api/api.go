@@ -30,6 +30,7 @@ import (
 	"git.zefirlabs.net/zefir/nudge/backend/internal/oidcproviders"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/registries"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/registryclient"
+	"git.zefirlabs.net/zefir/nudge/backend/internal/rollouts"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/stacks"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/updates"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/usage"
@@ -70,6 +71,7 @@ type Options struct {
 	DeployHooks *deployhooks.Service
 	// Deployments are the deployments; nil means they aren't available.
 	Deployments *deployments.Service
+	Rollouts    *rollouts.Store
 	// Icons are the icons set on stacks and deployments; nil means none can be set.
 	Icons *icons.Service
 	// Usage keeps the measured volume sizes; nil means sizes aren't available.
@@ -437,6 +439,9 @@ var routes = []route{
 	{"POST /api/v1/deployments/{name}/deploys", (*server).startDeploymentRun},
 	{"GET /api/v1/deployments/{name}/deploys", (*server).listDeploymentRuns},
 	{"GET /api/v1/deployments/{name}/deploys/{run}", (*server).getDeploymentRun},
+	{"GET /api/v1/deployments/{name}/rollout", (*server).rollout},
+	{"POST /api/v1/deployments/{name}/rollout", (*server).rollout},
+	{"PATCH /api/v1/deployments/{name}/rollout", (*server).rollout},
 	{"GET /api/v1/deployments/{name}/icon", (*server).getDeploymentIcon},
 	{"PUT /api/v1/deployments/{name}/icon", (*server).setDeploymentIcon},
 	{"DELETE /api/v1/deployments/{name}/icon", (*server).removeDeploymentIcon},
@@ -448,7 +453,7 @@ var routes = []route{
 func New(opts Options) http.Handler {
 	s := &server{
 		log: opts.Log, version: opts.Version, auth: opts.Auth, envs: opts.Envs, registries: opts.Registries, audit: opts.Audit, updates: opts.Updates,
-		npm:      opts.NPM,
+		npm: opts.NPM, rollouts: opts.Rollouts,
 		webhooks: opts.Webhooks, events: opts.Events, deployHooks: opts.DeployHooks, deployments: opts.Deployments, icons: opts.Icons, usage: opts.Usage, metrics: opts.Metrics, activity: opts.Activity, backups: opts.Backups, allowances: opts.Allowances, tenant: opts.Tenant, deniedLabels: opts.DeniedLabels, registryClient: opts.RegistryClient,
 		publicURL: opts.PublicURL, secureCookies: opts.SecureCookies, sso: opts.SSO, noPasswordLogin: opts.NoPasswordLogin, recreating: map[string]bool{},
 		stacksDir: opts.StacksDir, stackRunner: opts.StackRunner, stackChecker: opts.StackChecker, stackBusy: map[string]bool{}, gitStacks: opts.GitStacks,
@@ -484,6 +489,9 @@ func New(opts Options) http.Handler {
 	}
 	if s.stackRunner == nil {
 		s.stackRunner = func(environments.Environment) stacks.Runner { return nil }
+	}
+	if s.rollouts != nil {
+		s.rollouts.Run(s.done, s.advanceRollout)
 	}
 	if s.gitStacks != nil {
 		s.gitStacks.StartPolling(s.pollDeploy)
@@ -538,6 +546,7 @@ type server struct {
 	// deployHooks are the deploy webhooks.
 	deployHooks *deployhooks.Service
 	deployments *deployments.Service
+	rollouts    *rollouts.Store
 	icons       *icons.Service
 	// deployTokens serves the requests that carry a deploy token.
 	deployTokens *http.ServeMux

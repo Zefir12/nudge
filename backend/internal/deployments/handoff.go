@@ -2,6 +2,7 @@ package deployments
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 )
@@ -126,4 +127,23 @@ func (s *Service) advanceHandoff(ctx context.Context, h Handoff, step HandoffSte
 		h.Phase = to
 	}
 	return h, failure
+}
+
+// ReconcileHandoff starts a fresh, unique candidate or resumes its existing
+// journal, including a terminal row committed before the rollout owner crashed.
+func (s *Service) ReconcileHandoff(ctx context.Context, deployment int64, source, target string, step HandoffStep) (Handoff, error) {
+	var id int64
+	var old string
+	err := s.db.QueryRowContext(ctx, `SELECT id,source FROM deployment_handoffs
+		WHERE deployment_id=? AND target=? ORDER BY id DESC LIMIT 1`, deployment, target).Scan(&id, &old)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s.StartHandoff(ctx, deployment, source, target, step)
+	}
+	if err != nil {
+		return Handoff{}, fmt.Errorf("lookup handoff: %w", err)
+	}
+	if old != source {
+		return Handoff{}, ErrHandoffBusy
+	}
+	return s.ResumeHandoff(ctx, deployment, id, step)
 }

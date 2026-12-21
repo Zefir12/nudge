@@ -89,6 +89,21 @@ func stackKey(envID int64, name string) string {
 // lockStack claims stack key ("<env>/<name>") for one change at a time; false if a
 // change of it is running.
 func (s *server) lockStack(key string) bool {
+	if !s.claimStack(key) {
+		return false
+	}
+	if s.rollouts != nil {
+		env, name, _ := strings.Cut(key, "/")
+		id, _ := strconv.ParseInt(env, 10, 64)
+		if s.rollouts.Protected(s.done, id, name) {
+			s.unlockStack(key)
+			return false
+		}
+	}
+	return true
+}
+
+func (s *server) claimStack(key string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	env, _, _ := strings.Cut(key, "/")
@@ -108,6 +123,9 @@ func (s *server) unlockStack(key string) {
 // lockEnvironmentStacks claims every stack of environment envID: false if a change of
 // one is running. Until unlockEnvironmentStacks, lockStack refuses them all.
 func (s *server) lockEnvironmentStacks(envID int64) bool {
+	if s.rollouts != nil && s.rollouts.Protected(s.done, envID, "*") {
+		return false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	prefix := strconv.FormatInt(envID, 10) + "/"

@@ -43,6 +43,7 @@ import (
 	"git.zefirlabs.net/zefir/nudge/backend/internal/oidcproviders"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/probe"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/registries"
+	"git.zefirlabs.net/zefir/nudge/backend/internal/rollouts"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/secretbox"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/selfupdate"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/stacks"
@@ -268,6 +269,8 @@ func serve(ctx context.Context, cfg config.Server, log *slog.Logger) (err error)
 	}
 	deps := deployments.New(deployments.Options{Context: ctx, DB: st.DB(), Log: log})
 	defer deps.Close()
+	releases := rollouts.New(st.DB(), box)
+	defer releases.Close()
 	if err := deps.FailStale(context.WithoutCancel(ctx)); err != nil {
 		return err
 	}
@@ -328,6 +331,7 @@ func serve(ctx context.Context, cfg config.Server, log *slog.Logger) (err error)
 			Webhooks:     hooks,
 			DeployHooks:  deployHooks,
 			Deployments:  deps,
+			Rollouts:     releases,
 			Icons:        icons.New(st.DB()),
 			Usage:        usageSvc,
 			Metrics:      metricsSvc,
