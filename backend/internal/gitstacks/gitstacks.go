@@ -80,12 +80,18 @@ type Source struct {
 	LastError  string
 	CheckedAt  time.Time
 	PulledAt   time.Time
+	// CredentialID is the saved credential the source was set with; 0 for none, or once
+	// that credential is gone (the source keeps its own copy of the secret).
+	CredentialID int64
 
-	secret []byte // sealed
+	secret  []byte         // sealed
+	newCred *newCredential // saved by Save
 }
 
 // Input sets a stack's source. A nil Secret keeps the stored one, if it still goes to the
-// same place.
+// same place. A new Secret is also saved as a credential of User (named CredentialName,
+// by default the host and username); CredentialID picks one of User's saved credentials
+// instead, whose username replaces Username.
 type Input struct {
 	RepoURL        string
 	Ref            string
@@ -97,6 +103,9 @@ type Input struct {
 	Secret         *string
 	KnownHosts     string
 	Poll           time.Duration
+	User           int64
+	CredentialID   int64
+	CredentialName string
 }
 
 // Options are the Service's dependencies.
@@ -300,13 +309,36 @@ func (s *Service) Prepare(ctx context.Context, env int64, stack string, in Input
 	if err == nil {
 		src.Commit, src.SeenCommit = old.Commit, old.SeenCommit
 	}
+	kept := err == nil && in.CredentialID != 0 && in.CredentialID == old.CredentialID
 	switch {
 	case in.Auth == AuthNone:
 	case in.Secret != nil && *in.Secret != "":
 		src.secret = s.box.Seal([]byte(*in.Secret), secretPurpose)
+		if in.User != 0 {
+			name, err := credentialName(in)
+			if err != nil {
+				return Source{}, err
+			}
+			src.newCred = &newCredential{
+				user: in.User, name: name, auth: in.Auth, username: in.Username,
+				sealed: s.box.Seal([]byte(*in.Secret), credentialPurpose(in.User)),
+			}
+		}
+	case in.CredentialID != 0 && !kept:
+		c, secret, err := s.openCredential(ctx, in.User, in.CredentialID)
+		if err != nil {
+			return Source{}, err
+		}
+		if c.Auth != in.Auth {
+			return Source{}, &InputError{Msg: "the saved credential is for the other way to log in (token or SSH key)"}
+		}
+		src.secret = s.box.Seal(secret, secretPurpose)
+		src.Username = c.Username
+		src.CredentialID = c.ID
 	case err == nil && len(old.secret) > 0 && old.Auth == in.Auth && old.RepoURL == in.RepoURL && old.Username == in.Username &&
 		(in.Auth != AuthSSH || old.KnownHosts == in.KnownHosts):
 		src.secret = old.secret
+		src.CredentialID = old.CredentialID
 	default:
 		return Source{}, &InputError{Msg: "enter the token or key again: it is required when the repository, auth or username changes"}
 	}
@@ -314,18 +346,20 @@ func (s *Service) Prepare(ctx context.Context, env int64, stack string, in Input
 }
 
 const sourceColumns = `environment_id, stack, repo_url, ref, compose_path, env_path, auth_kind, username, secret_enc,
-	known_hosts, poll_seconds, commit_hash, seen_commit, last_error, checked_at, pulled_at, env_example_path`
+	known_hosts, poll_seconds, commit_hash, seen_commit, last_error, checked_at, pulled_at, env_example_path, credential_id`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanSource(row scanner) (Source, error) {
 	var src Source
 	var poll, checked, pulled int64
+	var cred sql.NullInt64
 	err := row.Scan(&src.Environment, &src.Stack, &src.RepoURL, &src.Ref, &src.ComposePath, &src.EnvPath, &src.Auth, &src.Username,
-		&src.secret, &src.KnownHosts, &poll, &src.Commit, &src.SeenCommit, &src.LastError, &checked, &pulled, &src.EnvExamplePath)
+		&src.secret, &src.KnownHosts, &poll, &src.Commit, &src.SeenCommit, &src.LastError, &checked, &pulled, &src.EnvExamplePath, &cred)
 	if err != nil {
 		return Source{}, err
 	}
+	src.CredentialID = cred.Int64
 	src.Poll = time.Duration(poll) * time.Second
 	if checked != 0 {
 		src.CheckedAt = time.Unix(checked, 0)
@@ -349,13 +383,33 @@ func (s *Service) Get(ctx context.Context, env int64, stack string) (Source, err
 }
 
 // Save stores src, prepared by Prepare, as a pull of commit: the stack's files must be at it.
+// A token or key entered with it is saved as the user's credential.
 func (s *Service) Save(ctx context.Context, src Source, commit string) error {
-	now := s.now().Unix()
-	_, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO stack_sources (`+sourceColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`,
-		src.Environment, src.Stack, src.RepoURL, src.Ref, src.ComposePath, src.EnvPath, string(src.Auth), src.Username, src.secret,
-		src.KnownHosts, int64(src.Poll/time.Second), commit, commit, now, now, src.EnvExamplePath)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
+		return fmt.Errorf("save stack source: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if src.newCred != nil {
+		id, err := s.insertCredential(ctx, tx, src.newCred)
+		if err != nil {
+			return err
+		}
+		src.CredentialID = id
+	}
+	var cred any
+	if src.CredentialID != 0 {
+		cred = src.CredentialID
+	}
+	now := s.now().Unix()
+	_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO stack_sources (`+sourceColumns+`)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)`,
+		src.Environment, src.Stack, src.RepoURL, src.Ref, src.ComposePath, src.EnvPath, string(src.Auth), src.Username, src.secret,
+		src.KnownHosts, int64(src.Poll/time.Second), commit, commit, now, now, src.EnvExamplePath, cred)
+	if err != nil {
+		return fmt.Errorf("save stack source: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("save stack source: %w", err)
 	}
 	return nil

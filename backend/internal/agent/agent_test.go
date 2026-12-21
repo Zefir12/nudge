@@ -25,6 +25,11 @@ import (
 
 const joinToken = "nudge_join_valid"
 
+// waitTimeout bounds every wait on the agent or the fake server (a connect, a reply, Run
+// returning). Each wait ends on the event itself, so passing runs don't pay it; it only
+// has to outlast a CI runner busy with go test -race, lint and web at once.
+const waitTimeout = time.Minute
+
 // fakeClock fires every After at once and moves its time by the delay, which it records.
 type fakeClock struct {
 	mu     sync.Mutex
@@ -157,7 +162,7 @@ func (fs *fakeServer) session(t *testing.T) *tunnel.Session {
 	select {
 	case s := <-fs.sessions:
 		return s
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitTimeout):
 		t.Fatal("agent did not connect")
 		return nil
 	}
@@ -222,7 +227,7 @@ func start(t *testing.T, fs *fakeServer, opts Options) *running {
 			if err != nil && !errors.As(err, &fatal) {
 				t.Errorf("Run = %v", err)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(waitTimeout):
 			t.Error("Run did not return after cancel")
 		}
 	})
@@ -235,7 +240,7 @@ func (r *running) wait(t *testing.T) error {
 	case err := <-r.done:
 		r.done <- err // for the cleanup
 		return err
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitTimeout):
 		t.Fatal("Run did not return")
 		return nil
 	}
@@ -255,7 +260,7 @@ func getOn(t *testing.T, open func(ctx context.Context) (net.Conn, error), path 
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(waitTimeout))
 	if _, err := io.WriteString(conn, "GET "+path+" HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\r\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +305,7 @@ func TestControlStreamsRefusedWithoutHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(waitTimeout))
 	if _, err := io.WriteString(conn, "GET /v1/stacks HTTP/1.1\r\nHost: agent\r\n\r\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +367,7 @@ func TestFirstConnectEnrollsAndServesDocker(t *testing.T) {
 	}
 	select {
 	case <-sess.Done():
-	case <-time.After(5 * time.Second):
+	case <-time.After(waitTimeout):
 		t.Error("session still open after the agent stopped")
 	}
 }
@@ -563,7 +568,7 @@ func TestPipeClosesBothSides(t *testing.T) {
 			_ = closed.Close()
 			select {
 			case <-done:
-			case <-time.After(5 * time.Second):
+			case <-time.After(waitTimeout):
 				t.Fatal("pipe did not return")
 			}
 			if _, err := other.Read(buf); !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrClosedPipe) {
@@ -597,7 +602,7 @@ func TestDockerUnreachableClosesStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
-	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(waitTimeout))
 	_, _ = io.WriteString(conn, "GET /_ping HTTP/1.1\r\nHost: docker\r\n\r\n")
 	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
 		t.Errorf("read err = %v, want EOF: the agent closes a stream it can't serve", err)
@@ -633,7 +638,7 @@ func TestControlStreamsBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(waitTimeout))
 	_, _ = io.WriteString(conn, "GET /v1/stacks HTTP/1.1\r\nHost: agent\r\n\r\n")
 	if n, err := conn.Read(make([]byte, 1)); n != 0 || !errors.Is(err, io.EOF) {
 		t.Errorf("read = %d, %v; want the extra stream closed", n, err)

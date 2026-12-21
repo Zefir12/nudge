@@ -29,13 +29,15 @@ import (
 
 // Events a notification can be.
 const (
-	EventTest            = "test"
-	EventUpdateAvailable = "update.available"
-	EventUnhealthy       = "container.unhealthy"
-	EventHealthy         = "container.healthy"
-	EventExited          = "container.exited"
-	EventAgentOffline    = "agent.offline"
-	EventAgentOnline     = "agent.online"
+	EventTest                = "test"
+	EventUpdateAvailable     = "update.available"
+	EventUnhealthy           = "container.unhealthy"
+	EventHealthy             = "container.healthy"
+	EventExited              = "container.exited"
+	EventAgentOffline        = "agent.offline"
+	EventAgentOnline         = "agent.online"
+	EventCertificateExpiring = "certificate.expiring"
+	EventRenewalFailed       = "certificate.renewal_failed"
 )
 
 // How long a problem stays quiet after its notification.
@@ -74,10 +76,11 @@ type Message struct {
 	Event string    `json:"event"`
 	Time  time.Time `json:"time"`
 	// Text is a one-line summary for chat targets and logs.
-	Text        string        `json:"message"`
-	Environment *Environment  `json:"environment,omitempty"`
-	Container   *Container    `json:"container,omitempty"`
-	Images      []ImageUpdate `json:"images,omitempty"`
+	Text        string          `json:"message"`
+	Environment *Environment    `json:"environment,omitempty"`
+	Container   *Container      `json:"container,omitempty"`
+	Images      []ImageUpdate   `json:"images,omitempty"`
+	Certificate *CertificateRef `json:"certificate,omitempty"`
 }
 
 // Environment names the environment a notification is about.

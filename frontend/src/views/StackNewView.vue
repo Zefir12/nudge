@@ -16,6 +16,8 @@ const compose = ref('services:\n  app:\n    image: nginx:alpine\n    restart: un
 const envFile = ref('');
 const source = ref<'editor' | 'git'>('editor');
 const git = ref(emptyStackGit());
+// gitStep is the git form's step; the files are picked in step 2.
+const gitStep = ref<1 | 2>(1);
 const saving = ref(false);
 const error = ref('');
 const editor = ref<InstanceType<typeof StackEditor> | null>(null);
@@ -68,7 +70,7 @@ async function onCreate() {
       >
     </fieldset>
     <template v-if="source === 'git'">
-      <StackGitForm v-model="git" :disabled="saving" />
+      <StackGitForm v-model="git" v-model:step="gitStep" :env="env" :disabled="saving" />
       <label class="field">
         <span>.env <span class="muted">(variables that stay here, such as secrets; optional)</span></span>
         <CodeEditor v-model="envFile" language="env" size="short" :disabled="saving" />
@@ -77,7 +79,9 @@ async function onCreate() {
     <StackEditor v-else ref="editor" v-model:compose="compose" v-model:env="envFile" :disabled="saving" />
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <div class="actions">
-      <button type="submit" class="primary" :disabled="saving">{{ saving ? 'Creating…' : 'Create' }}</button>
+      <button type="submit" class="primary" :disabled="saving || (source === 'git' && gitStep !== 2)">
+        {{ saving ? 'Creating…' : 'Create' }}
+      </button>
       <span class="muted">The stack is deployed from its page.</span>
     </div>
   </form>

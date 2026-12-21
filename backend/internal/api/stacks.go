@@ -339,7 +339,7 @@ func (s *server) createStack(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var err error
-		src, err = s.gitStacks.Prepare(r.Context(), env.ID, req.Name, req.Git.input())
+		src, err = s.gitStacks.Prepare(r.Context(), env.ID, req.Name, req.Git.input(r))
 		if err != nil {
 			s.gitInputError(w, "create stack", err)
 			return
@@ -474,6 +474,11 @@ func (s *server) removeStack(w http.ResponseWriter, r *http.Request) {
 		// read-only.
 		if s.gitStacks != nil {
 			if err := s.gitStacks.Forget(ctx, env.ID, name); err != nil {
+				return err
+			}
+		}
+		if s.npm != nil {
+			if err := s.npm.ForgetStack(ctx, env.ID, name); err != nil {
 				return err
 			}
 		}

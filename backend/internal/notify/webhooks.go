@@ -30,7 +30,7 @@ const (
 )
 
 // Events are the events a webhook can receive, in the order they are stored.
-var Events = []string{EventUpdateAvailable, EventUnhealthy, EventHealthy, EventExited, EventAgentOffline, EventAgentOnline}
+var Events = []string{EventUpdateAvailable, EventUnhealthy, EventHealthy, EventExited, EventAgentOffline, EventAgentOnline, EventCertificateExpiring, EventRenewalFailed}
 
 // DefaultEvents are a new webhook's events when its Input names none: the problems,
 // without the recoveries.

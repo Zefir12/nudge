@@ -26,6 +26,7 @@ func Dist() fs.FS {
 	sub, err := fs.Sub(embedded, "dist")
 	if err != nil {
 		// dist is embedded at compile time, so this can't happen.
+		// rule-ignore: go-panic -- dist is always embedded, nothing to recover
 		panic(err)
 	}
 	return sub

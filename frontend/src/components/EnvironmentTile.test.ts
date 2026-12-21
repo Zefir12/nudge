@@ -231,7 +231,8 @@ describe('EnvironmentTile', () => {
     currentUser.value = admin;
     stubApi({ 'GET /environments/3': { body: { ...base, docker } } });
     const wrapper = await mountTile(base);
-    const push = vi.spyOn(wrapper.router, 'push');
+    // Stubbed: the test only checks whether the tile navigates.
+    const push = vi.spyOn(wrapper.router, 'push').mockResolvedValue(undefined);
     await wrapper.find('.gear').trigger('click');
     expect(push).not.toHaveBeenCalled();
     // A click in the settings dialog stays there.

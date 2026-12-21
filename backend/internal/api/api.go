@@ -26,6 +26,7 @@ import (
 	"git.zefirlabs.net/zefir/nudge/backend/internal/icons"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/metrics"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/notify"
+	"git.zefirlabs.net/zefir/nudge/backend/internal/npm"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/oidcproviders"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/registries"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/registryclient"
@@ -45,6 +46,7 @@ type Options struct {
 	Envs    *environments.Service
 	// Registries has the credentials image pulls use.
 	Registries *registries.Service
+	NPM        *npm.Service
 	// RegistryClient browses registries over HTTP; nil means a registryclient.Client.
 	RegistryClient RegistryBrowser
 	// Audit records every write.
@@ -315,6 +317,26 @@ var routes = []route{
 	{"GET /api/v1/environments", (*server).listEnvironments},
 	{"POST /api/v1/environments", (*server).createEnvironment},
 	{"GET /api/v1/environments/{env}", (*server).getEnvironment},
+	{"GET /api/v1/environments/{env}/npm", (*server).npmConnection},
+	{"PUT /api/v1/environments/{env}/npm", (*server).npmConnection},
+	{"POST /api/v1/environments/{env}/npm/test", (*server).npmConnection},
+	{"GET /api/v1/environments/{env}/npm/routing/{kind}", (*server).npmRouting},
+	{"POST /api/v1/environments/{env}/npm/routing/{kind}", (*server).npmRouting},
+	{"PUT /api/v1/environments/{env}/npm/routing/{kind}/{id}", (*server).npmRouting},
+	{"DELETE /api/v1/environments/{env}/npm/routing/{kind}/{id}", (*server).npmRouting},
+	{"GET /api/v1/environments/{env}/npm/certificates", (*server).certificates},
+	{"GET /api/v1/environments/{env}/npm/certificates/dns-providers", (*server).certificateProviders},
+	{"POST /api/v1/environments/{env}/npm/certificates", (*server).certificates},
+	{"POST /api/v1/environments/{env}/npm/certificates/{id}/renew", (*server).certificates},
+	{"DELETE /api/v1/environments/{env}/npm/certificates/{id}", (*server).certificates},
+	{"GET /api/v1/environments/{env}/npm/proxy-hosts", (*server).proxyHosts},
+	{"GET /api/v1/environments/{env}/npm/proxy-hosts/choices", (*server).proxyChoices},
+	{"GET /api/v1/environments/{env}/npm/proxy-hosts/{id}", (*server).proxyHosts},
+	{"POST /api/v1/environments/{env}/npm/proxy-hosts", (*server).proxyHosts},
+	{"PUT /api/v1/environments/{env}/npm/proxy-hosts/{id}", (*server).proxyHosts},
+	{"DELETE /api/v1/environments/{env}/npm/proxy-hosts/{id}", (*server).proxyHosts},
+	{"POST /api/v1/environments/{env}/npm/proxy-hosts/{id}/enable", (*server).proxyHosts},
+	{"POST /api/v1/environments/{env}/npm/proxy-hosts/{id}/disable", (*server).proxyHosts},
 	{"DELETE /api/v1/environments/{env}", (*server).deleteEnvironment},
 	{"POST /api/v1/environments/{env}/join-tokens", (*server).createJoinToken},
 	{"DELETE /api/v1/environments/{env}/credentials", (*server).revokeAgent},
@@ -369,6 +391,8 @@ var routes = []route{
 	{"GET /api/v1/environments/{env}/stacks", (*server).listStacks},
 	{"POST /api/v1/environments/{env}/stacks", (*server).createStack},
 	{"GET /api/v1/environments/{env}/stacks/{id}", (*server).getStack},
+	{"GET /api/v1/environments/{env}/stacks/{id}/exposures", (*server).stackExposures},
+	{"POST /api/v1/environments/{env}/stacks/{id}/exposures", (*server).stackExposures},
 	{"PUT /api/v1/environments/{env}/stacks/{id}", (*server).updateStack},
 	{"DELETE /api/v1/environments/{env}/stacks/{id}", (*server).removeStack},
 	{"POST /api/v1/environments/{env}/stacks/{id}/up", (*server).upStack},
@@ -377,6 +401,9 @@ var routes = []route{
 	{"PUT /api/v1/environments/{env}/stacks/{id}/git", (*server).setStackGit},
 	{"DELETE /api/v1/environments/{env}/stacks/{id}/git", (*server).removeStackGit},
 	{"POST /api/v1/environments/{env}/stacks/{id}/git/pull", (*server).pullStackGit},
+	{"POST /api/v1/environments/{env}/git/test", (*server).testStackGit},
+	{"POST /api/v1/environments/{env}/git/scan", (*server).scanStackGit},
+	{"GET /api/v1/git-credentials", (*server).listGitCredentials},
 	{"GET /api/v1/environments/{env}/stacks/{id}/git/env-example", (*server).getStackEnvExample},
 	{"GET /api/v1/environments/{env}/stacks/{id}/icon", (*server).getStackIcon},
 	{"PUT /api/v1/environments/{env}/stacks/{id}/icon", (*server).setStackIcon},
@@ -421,6 +448,7 @@ var routes = []route{
 func New(opts Options) http.Handler {
 	s := &server{
 		log: opts.Log, version: opts.Version, auth: opts.Auth, envs: opts.Envs, registries: opts.Registries, audit: opts.Audit, updates: opts.Updates,
+		npm:      opts.NPM,
 		webhooks: opts.Webhooks, events: opts.Events, deployHooks: opts.DeployHooks, deployments: opts.Deployments, icons: opts.Icons, usage: opts.Usage, metrics: opts.Metrics, activity: opts.Activity, backups: opts.Backups, allowances: opts.Allowances, tenant: opts.Tenant, deniedLabels: opts.DeniedLabels, registryClient: opts.RegistryClient,
 		publicURL: opts.PublicURL, secureCookies: opts.SecureCookies, sso: opts.SSO, noPasswordLogin: opts.NoPasswordLogin, recreating: map[string]bool{},
 		stacksDir: opts.StacksDir, stackRunner: opts.StackRunner, stackChecker: opts.StackChecker, stackBusy: map[string]bool{}, gitStacks: opts.GitStacks,
@@ -502,6 +530,7 @@ type server struct {
 	diskSpace func(ctx context.Context, env environments.Environment) (hostdisk.Space, error)
 
 	registries     *registries.Service
+	npm            *npm.Service
 	registryClient RegistryBrowser
 	audit          *audit.Service
 	updates        *updates.Service

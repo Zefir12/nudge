@@ -41,6 +41,9 @@ describe('EnvNav', () => {
     expect(pages(wrapper)).toEqual([
       'Overview',
       'Stacks',
+      'Proxy hosts',
+      'Routing',
+      'Certificates',
       'Containers',
       'Images',
       'Volumes',
@@ -105,11 +108,11 @@ describe('EnvNav', () => {
     });
     const wrapper = await mountNav('/env/1/containers');
     const labels = () => wrapper.findAll('a .label').length;
-    expect(labels()).toBe(7);
+    expect(labels()).toBe(pages(wrapper).length);
     navWidth = 700;
     onResize();
     await flushPromises();
-    expect(labels()).toBe(7);
+    expect(labels()).toBe(pages(wrapper).length);
     navWidth = 500;
     onResize();
     await flushPromises();
@@ -117,7 +120,7 @@ describe('EnvNav', () => {
     navWidth = 650;
     onResize();
     await flushPromises();
-    expect(labels()).toBe(7);
+    expect(labels()).toBe(pages(wrapper).length);
   });
 
   it("keeps only the open page's label when they don't fit", async () => {

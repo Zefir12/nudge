@@ -39,6 +39,7 @@ import (
 	"git.zefirlabs.net/zefir/nudge/backend/internal/icons"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/metrics"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/notify"
+	"git.zefirlabs.net/zefir/nudge/backend/internal/npm"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/oidcproviders"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/probe"
 	"git.zefirlabs.net/zefir/nudge/backend/internal/registries"
@@ -140,12 +141,12 @@ func serve(ctx context.Context, cfg config.Server, log *slog.Logger) (err error)
 			return err
 		}
 	}
-	// Not cancelled by a signal: migrations are short, and a signal during startup should
-	// still end in a clean shutdown below rather than a failed start. The timeout bounds
-	// a database locked by another process.
-	openCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	st, err := store.Open(openCtx, cfg.DataDir)
-	cancel()
+	// Not cancelled by a signal: a signal during startup should still end in a clean
+	// shutdown below rather than a failed start. No deadline either: SQLite's busy
+	// timeout (internal/store) already bounds the wait for a database locked by another
+	// process, and a deadline would also count the migrations' own work, failing the
+	// start halfway on a slow or loaded machine (like metrics.Open below).
+	st, err := store.Open(context.WithoutCancel(ctx), cfg.DataDir)
 	if err != nil {
 		return err
 	}
@@ -252,6 +253,8 @@ func serve(ctx context.Context, cfg config.Server, log *slog.Logger) (err error)
 	wg.Go(func() { auditSvc.RunCleanup(cleanupCtx, time.Hour) })
 	hooks := notify.New(notify.Options{DB: st.DB(), Box: box, Log: log, Version: version.Version})
 	wg.Go(func() { hooks.Run(cleanupCtx) })
+	npmService := npm.New(st.DB(), box)
+	wg.Go(func() { hooks.WatchCertificates(cleanupCtx, envs, npmService) })
 	// One Docker event stream per environment serves the UI and the notifications.
 	hub := events.New(events.Options{Context: ctx, Log: log})
 	watcher := notify.NewWatcher(notify.WatchOptions{Envs: envs, Hub: hub, Send: hooks, Log: log})
@@ -319,6 +322,7 @@ func serve(ctx context.Context, cfg config.Server, log *slog.Logger) (err error)
 			Envs:    envs,
 
 			Registries:   regs,
+			NPM:          npmService,
 			Audit:        auditSvc,
 			Updates:      upd,
 			Webhooks:     hooks,

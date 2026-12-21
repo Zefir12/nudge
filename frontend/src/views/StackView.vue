@@ -26,6 +26,7 @@ import FoldCard from '../components/FoldCard.vue';
 import IconPicker from '../components/IconPicker.vue';
 import LoadState from '../components/LoadState.vue';
 import StackEditor from '../components/StackEditor.vue';
+import StackExposure from '../components/StackExposure.vue';
 import StackGitForm from '../components/StackGitForm.vue';
 import StackLogs from '../components/StackLogs.vue';
 import StateBadge from '../components/StateBadge.vue';
@@ -161,9 +162,11 @@ const onPull = () =>
 
 // gitForm is the source being edited, null when the form is closed.
 const gitForm = ref<StackGitInput | null>(null);
+const gitStep = ref<1 | 2>(1);
 const gitError = ref('');
 function editGit() {
   gitError.value = '';
+  gitStep.value = 1;
   const g = stack.value?.git;
   gitForm.value = g
     ? {
@@ -177,6 +180,7 @@ function editGit() {
         secret: '',
         known_hosts: g.known_hosts,
         poll_seconds: g.poll_seconds,
+        credential_id: g.credential_id ?? 0,
       }
     : emptyStackGit();
 }
@@ -351,6 +355,13 @@ function onRevert() {
         </div>
       </FoldCard>
 
+      <StackExposure
+        :key="`expose/${env}/${stack.name}`"
+        :env="env"
+        :stack="stack.name"
+        :services="stack.services"
+      />
+
       <UpdateHistory ref="history" :env="env" kind="stack" :target="stack.name" />
 
       <WebhooksCard :key="`${env}/${stack.name}`" :env="env" kind="stack" :target="stack.name" />
@@ -407,12 +418,17 @@ function onRevert() {
         <form v-else class="files" @submit.prevent="onSaveGit">
           <StackGitForm
             v-model="gitForm"
+            v-model:step="gitStep"
+            :env="env"
+            :stack="id"
             :disabled="busy"
             :has-secret="stack.git && stack.git.auth !== 'none'"
           />
           <p v-if="gitError" class="error" role="alert">{{ gitError }}</p>
           <div class="actions">
-            <button type="submit" class="primary" :disabled="busy">Save and read the files</button>
+            <button type="submit" class="primary" :disabled="busy || gitStep !== 2">
+              Save and read the files
+            </button>
             <button type="button" :disabled="busy" @click="gitForm = null">Cancel</button>
             <span class="muted">The running stack changes at its next deploy.</span>
           </div>

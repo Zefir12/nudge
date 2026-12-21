@@ -10,6 +10,7 @@ import {
 } from '../api/client';
 import { formatDate } from '../format';
 import JoinTokenCard from './JoinTokenCard.vue';
+import NpmSettingsPanel from './NpmSettingsPanel.vue';
 import SelfUpdatePanel from './SelfUpdatePanel.vue';
 
 // EnvironmentSettings manages one environment in its tile's dialog: a new join token,
@@ -99,6 +100,7 @@ function onRemove() {
     </div>
     <SelfUpdatePanel v-if="env.online && env.agent?.enrolled" class="update" :env="String(env.id)" />
   </template>
+  <NpmSettingsPanel :key="env.id" :env="env.id" />
   <p v-if="error" class="error" role="alert">{{ error }}</p>
 </template>
 

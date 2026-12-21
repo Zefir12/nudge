@@ -119,7 +119,8 @@ onMounted(load);
     Enabled webhooks get a JSON POST for the events they pick: an image update is found, a container exits
     with an error or turns unhealthy, an agent stays offline, and optionally when a notified container or
     agent recovers. One container problem is sent at most once an hour, an offline agent once a day, each
-    update once. URLs and header values are stored encrypted and never shown again.
+    update once. Opt in to daily NPM expiry alerts starting 14 days before expiry and immediate alerts for
+    failed renewal requests from nudge. URLs and header values are stored encrypted and never shown again.
   </p>
 
   <FoldCard fold-id="webhooks.form" :force-open="!!editing">

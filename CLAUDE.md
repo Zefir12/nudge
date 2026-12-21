@@ -19,7 +19,7 @@ with its own image. Read PLAN.md for the roadmap and docs/ for decisions.
   behind an interface, use `net.Pipe`/`httptest` for tunnels and HTTP.
 
 ## Stack
-- Go 1.27.4 (backend/go.mod; keep backend/go.mod, Dockerfile, Makefile and CI in sync).
+- Go 1.27.5 (backend/go.mod; keep backend/go.mod, Dockerfile, Makefile and CI in sync).
 - Frontend: Vue 3 (`<script setup lang="ts">`, Composition API), TypeScript, plain CSS
   (tokens in frontend/src/style.css, scoped styles in components; no CSS frameworks),
   Vite+ (`vp`) for dev, build, test, lint and format.
@@ -50,13 +50,24 @@ with its own image. Read PLAN.md for the roadmap and docs/ for decisions.
 ## Commands
 - `make test`: Go tests with -race, then the frontend tests (`vp test run`)
 - `make lint`: golangci-lint, `vp check`, `vue-tsc --noEmit`
+- `make test-changed` / `make lint-changed`: the same checks on only what changed since
+  `origin/develop` (changed Go packages with -race plus cmd/nudge-agent's import test;
+  `golangci-lint --new-from-rev`; `vp test run --changed`, `vp check` on changed files).
+  Falls back to the full target when shared config changed (Makefile, CI, Dockerfile,
+  go.mod/sum, lint/build config, scripts/), and in Docker mode inside a git worktree (`.git`
+  is a file the containers can't follow; use `LOCAL=1` there for the focused run). Fails if
+  `origin/develop` is missing (`git fetch origin develop`). Quiet like the others;
+  `VERBOSE=1` for the log.
+- `make check-rules`: deterministic review rules (scripts/check-rules.sh, `file:line rule:
+  message`); runs in `make lint` and CI. Exempt a line with `rule-ignore: <rule> -- why`.
 - `make format`: gofmt/goimports and `vp check --fix`
 - `make tidy`: `go mod tidy` (after adding or removing imports)
 - `make web-mock MOCK_ADDR=<ip>`: UI preview with hot reload on <ip>:5173 and a mock API
   (frontend/mock/); docs/codemap.md "Preview the UI"
 - `make web-build`: builds the frontend and copies it into backend/internal/web/dist
 - `make build`: builds both Docker images (nudge, nudge-agent) locally
-Always run `make test lint` before committing. Fix failures yourself.
+Always run `make test lint` before committing (quiet: one `ok:` line per step, full output
+on failure; `VERBOSE=1` for everything). Fix failures yourself.
 
 ## Conventions
 - Small packages, small interfaces defined where they are used (the Docker client is
@@ -82,24 +93,28 @@ Always run `make test lint` before committing. Fix failures yourself.
 - Small commits, imperative messages ("Add container list endpoint").
 
 ## Working efficiently (token budget)
-- Start from docs/codemap.md: which package, entry point and test helpers. Don't
+- Start from docs/codemap.md: which package/component, entry point and test helpers. Don't
   re-explore the tree, and keep the map current when packages or entry points change.
-- Search before reading: `grep -n` for the symbol, then Read only those lines
-  (offset/limit or `sed -n A,Bp`). Never `cat` or Read a whole file over ~300 lines;
-  this applies to shell reads too. Read a whole file only when you'll edit most of it.
-  Never dump whole specs or docs to copy a format: read one section.
-- README.md is an overview only. For config docs, grep docs/config/ and edit one page.
-- One issue per session. Once the PR is open (or the review fixes are pushed), stop and
-  switch back to develop. Every turn re-sends everything already read, so a long
-  session costs far more than a fresh one.
+- Search before reading: `grep -n` for the symbol, then read only those lines (Read with
+  offset/limit, or `sed -n A,Bp`). Never read a whole file over ~300 lines, and that applies
+  to shell reads (`cat`, `head`, `less`) too. Read a whole file only when you'll edit most of it.
+- Long docs (docs/api.md, docs/architecture.md, PLAN.md, README.md): grep the headings and
+  read one section. For config docs, grep docs/config/ and edit one page. Never dump a whole
+  spec or doc to copy its format.
+- Never read generated or vendored files: package-lock.json, backend/go.sum,
+  backend/internal/web/dist/ and frontend/dist/ (build output), docs/brand/*.svg, docs/img/.
+  The settings deny the worst of them.
+- One issue per session. Once the PR is open (or the review fixes are pushed), stop and switch
+  back to develop. Every turn re-sends everything already read, so a long session costs far
+  more than a fresh one.
 - Batch independent reads, edits and checks into one call; avoid one-line round trips.
-- Filter command output: `make test 2>&1 | grep -v '^ok'`, lint's tail.
-- Reviewer agent (runs on a cheaper model): the prompt is two to four lines naming the
-  two or three files that carry the risk and the specific risk to check; no summary of
-  the change, it reads the diff itself. Skip it for docs-only or mechanical changes and
-  for diffs under ~50 changed non-test lines, except anything touching
-  backend/internal/auth, backend/internal/tunnel, backend/internal/agent or the API's
-  auth middleware: those are always reviewed.
+- Make targets print failures only; use `VERBOSE=1` when you need the full log. For other
+  commands, filter (`2>&1 | tail -30`, `grep -E 'FAIL|error'`).
+- Reviewer agent (cheaper model): the prompt is two to four lines naming the two or three files
+  that carry the risk and the specific risk to check; no summary of the change, it reads the
+  diff itself. Skip it for docs-only or mechanical changes and for diffs under ~50 changed
+  non-test lines, except backend/internal/auth, backend/internal/tunnel, backend/internal/agent
+  and the API's auth middleware: those are always reviewed.
 
 ## Git workflow
 - `develop` is the integration branch; `main` is for releases. Never commit to main.
@@ -137,7 +152,7 @@ Always run `make test lint` before committing. Fix failures yourself.
 - Never run the real binary against the host's Docker outside a test, and never run
   docker commands except the ones the Makefile runs (`make build` is fine). Never
   start, stop, remove or prune the host's containers, images, volumes or networks.
-- Never touch or print .env files, ~/.ssh, ~/.git-credentials, fj's key file or any credential.
+- Never touch or print real .env files (`*.example` templates are fine to read and edit; never put real values in them), ~/.ssh, ~/.git-credentials, fj's key file or any credential.
 - Never `make publish*` or `make push`, never `docker push`.
 - Never force-push. Never rewrite history on `develop` or `main`.
 - No secrets in the repo. Config comes from flags/env; keep README.md and docs/config/ updated.

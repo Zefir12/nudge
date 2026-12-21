@@ -112,6 +112,9 @@ Cross-origin writes are refused with `403`: a `POST`/`PUT`/`PATCH`/`DELETE` must
 | PUT | `/api/v1/environments/{env}/stacks/{name}/git` | session | take the compose file from a repository and read it now; see Stacks from git |
 | DELETE | `/api/v1/environments/{env}/stacks/{name}/git` | session | detach from the repository, keeping the files; `204` |
 | POST | `/api/v1/environments/{env}/stacks/{name}/git/pull` | session | get the files from the repository and deploy them, output as JSON lines |
+| POST | `/api/v1/environments/{env}/git/test` | session | try a git source with a saved or entered credential, saving nothing → `{"commit"}`; see Stacks from git |
+| POST | `/api/v1/environments/{env}/git/scan` | session | a git source's branches, tags and compose/env files at the head of its ref, saving nothing; see Stacks from git |
+| GET | `/api/v1/git-credentials` | session | the git tokens and keys the user saved, without secrets; see Stacks from git |
 | GET | `/api/v1/environments/{env}/stacks/{name}/git/env-example` | session | the repository's env example or env file (`env_example_path`, `env_path`, or else a `.env.example`) at the head of the ref, for the .env editor; see Stacks from git |
 | GET | `/api/v1/environments/{env}/stacks/{name}/icon` | session | the stack's icon (PNG or SVG), `404` if none is set; see Icons |
 | PUT | `/api/v1/environments/{env}/stacks/{name}/icon` | session | set the stack's icon: the file's bytes as the body → `{"icon": hash}`; see Icons |
@@ -334,6 +337,113 @@ the host answered (updated at most once a minute, `null` if it never did).
 "storage_driver": "overlay2", "docker_root_dir": "/var/lib/docker"}`
 (`mem_total` in bytes). Only these fields are passed on; Docker's proxy and registry
 settings are not.
+
+### Nginx Proxy Manager connections
+
+Admin only. The nudge server contacts NPM directly, including for agent environments.
+Use the management origin reachable from the server. Prefer HTTPS because plain HTTP
+exposes credentials to anyone able to observe the connection. Supported NPM version
+is 2.17.1. Use a dedicated email/password account without an interactive second factor.
+
+- `GET /api/v1/environments/{env}/npm` returns the saved `url` and `identity` (both
+  empty before setup). It does not contact NPM.
+- `PUT /api/v1/environments/{env}/npm` takes
+  `{"url":"https://npm.example.org","identity":"bot@example.org","password":"..."}`.
+  Only HTTP(S) origins without embedded credentials, path, query or fragment are accepted.
+  The server checks the version before logging in and saves only after success.
+- `POST /api/v1/environments/{env}/npm/test` accepts the same body, checks the
+  connection and leaves storage unchanged.
+
+Both writes return the tested URL and identity with `200`. Omit the password or send an
+empty value to reuse the saved password for the same environment, URL and account.
+A change of URL or account requires a fresh password. Redirects are refused.
+Passwords, JWTs and raw upstream errors are never returned. Errors include `400` for
+invalid settings or missing credentials, `404` for an unknown environment, `502` for
+version mismatch, authentication failure or invalid upstream response, and `504` for timeout.
+
+### NPM proxy hosts
+
+Admin only. All paths below start with
+`/api/v1/environments/{env}/npm/proxy-hosts`. nudge reads the configured NPM instance
+on each request. The service account needs proxy host management and permission to
+read certificates and access lists.
+
+- `GET` lists hosts, and `GET /{id}` returns a single host. Each includes the writable
+  fields below plus `id`, `enabled` and `meta.nginx_online` when reported by NPM.
+- `GET /choices` returns `certificates` (ID, `nice_name`, `domain_names`) and
+  `access_lists` (ID and `name`). No private keys, provider credentials or access
+  list users are included.
+- `POST` creates a host (`201`). `PUT /{id}` replaces its editable settings (`200`).
+  Both return the host. A minimal body is
+  `{"domain_names":["app.example.org"],"forward_scheme":"http","forward_host":"web","forward_port":8080}`.
+  Ports are 1–65535 and schemes are `http` or `https`. Send the full settings on
+  update. Omitted options default to false, zero or empty.
+- `POST /{id}/enable`, `POST /{id}/disable` and `DELETE /{id}` return `204`.
+
+Set `access_list_id` and `certificate_id` to existing numeric IDs or zero for
+public access and no certificate respectively. Switches are `ssl_forced`,
+`http2_support`, `hsts_enabled`, `hsts_subdomains`, `trust_forwarded_proto`,
+`block_exploits`, `caching_enabled` and `allow_websocket_upgrade`. Only trust forwarded
+protocol headers behind a proxy that overwrites them. `advanced_config` contains
+nginx directives applied by NPM. Each entry in `locations` needs a `path` and the
+three forward fields. It may have an `id`, `forward_path`, `access_list_id` and
+its own `advanced_config`.
+
+Invalid settings yield `400`, missing resources `404`, conflicts or an unconfigured
+connection `409`, upstream failures `502` and timeouts `504`. After a timeout, refresh
+the list before retrying a write. NPM may already have applied it.
+
+### NPM routing
+
+Admin only. Use `/api/v1/environments/{env}/npm/routing/{kind}` with one of
+the following resource names. The management server never opens listener ports.
+
+- `redirection-hosts` takes `domain_names`, `forward_scheme` (auto, http or https),
+  `forward_domain_name`, `forward_http_code` (300–308), `preserve_path` and `block_exploits`.
+- `dead-hosts` takes `domain_names` and serves HTTP 404. Both web types accept
+  `ssl_forced`, `http2_support`, `hsts_enabled`, `hsts_subdomains` and `advanced_config`.
+- `streams` takes `incoming_port`, `forwarding_host`, `forwarding_port`, `tcp_forwarding`
+  and `udp_forwarding`. Ports range from 1 to 65535. Enable at least one protocol.
+  Publish the desired TCP or UDP port on the NPM host separately.
+
+All three support an existing `certificate_id` or zero. `GET` reads the live list
+with IDs and enabled status. `POST` creates a rule (201). `PUT /{id}` replaces
+the editable fields (200). Send the full settings on edit. Both writes return the
+rule. `DELETE /{id}` removes it (204). Unsupported kinds and invalid settings return
+400. The remaining errors follow the proxy host API.
+
+### NPM certificates
+
+Admin only. Paths below start with
+`/api/v1/environments/{env}/npm/certificates`. NPM 2.17.1 handles ACME, key storage
+and renewals. Use HTTPS between the browser, nudge and NPM. nudge passes uploaded PEMs
+and DNS credentials through memory without writing them to its database or returning
+them to the client.
+
+- `GET` lists live certificates. Each has `id`, `nice_name`, `provider`, `domain_names`
+  and `expires_on` (UTC RFC3339, empty if unknown). Zone-less NPM timestamps are
+  interpreted as UTC. Configure NPM for UTC to avoid ambiguity.
+- `GET /dns-providers` returns the instance's provider list. Each item contains
+  `id`, `name` and `fields` (recognized DNS option names from its template).
+- `POST` creates a certificate and returns `201` with `{"id":7}`. The JSON limit is 64 KiB.
+  For Let's Encrypt HTTP challenges send
+  `{"provider":"letsencrypt","domain_names":["example.org"]}`. NPM uses the service
+  account email. Port 80 must reach NPM. Wildcard names require DNS.
+- For DNS add `dns_provider` (for example `cloudflare`), `dns_provider_credentials`
+  (the provider configuration as a string, e.g. `dns_cloudflare_api_token = <token>`)
+  and optionally `propagation_seconds` (nonnegative integer). NPM retains credentials
+  for future renewals.
+- For uploads use `provider` = `other`, `nice_name`, `certificate`, `certificate_key`
+  and optionally `intermediate_certificate`. The latter three are PEM strings.
+  The private key must match and be unencrypted. NPM creates an entry before the
+  upload. If the second step fails, inspect the reported ID before retrying.
+- `POST /{id}/renew` requests a Let's Encrypt renewal. `DELETE /{id}` removes a certificate.
+  Both return `204` on success.
+
+Invalid inputs and rejected challenges can return `400`. Missing resources return
+`404`, conflicts and missing connections `409`, other upstream failures `502` and
+timeouts `504`. Issuance and renewal may take minutes. If a request times out,
+refresh before retrying because NPM can finish after the client disconnects.
 
 ### User containers
 Users create and change containers only through a tenant spec, which the server turns into
@@ -977,6 +1087,45 @@ is in the audit log with the stack's name as its target.
   (take it down first). On an agent environment the agent's copy is deleted too, so the
   agent must be online (`503` otherwise); an agent too old for stacks never had one.
 
+### Stack domains and certificates
+
+Admin only. `GET /api/v1/environments/{env}/stacks/{id}/exposures` returns the
+proxy hosts linked through this stack. Each entry has `service`, `host_id`,
+`domain_names`, `forward_host`, `forward_port`, `enabled`, `certificate_id`,
+`expires_on` and `certificate_status` (valid, expiring within 14 days, expired,
+missing, unknown or none). Status describes the recorded expiry, not a live TLS
+handshake. nudge stores only host IDs associated with stack and service names.
+It reads current domains and certificates from NPM. Unlinked hosts are omitted.
+Changing the NPM origin or removing a stack clears its links. Neither operation
+deletes the NPM hosts or certificates. Remove obsolete routes separately.
+
+`POST` to the same path exposes one service that has a container in the named
+stack. An agent environment uses its Docker tunnel to check the Compose labels.
+The nudge server contacts NPM directly. Example request for a shared network
+
+```json
+{"service":"app","domain":"app.example.org","forward_scheme":"http",
+ "forward_host":"web-app-1","forward_port":8080,"ssl_forced":true,
+ "allow_websocket_upgrade":true,"access_list_id":0,"certificate_id":0}
+```
+
+Choose a hostname reachable on NPM's Docker network and an internal port, or the
+Docker host address and a published port. Verify these values from NPM's network.
+Zero `access_list_id` means public access. Set DNS records before issuing.
+A positive `certificate_id` selects an existing certificate. Verify it covers
+the domain. Zero requests a new Let's Encrypt certificate via HTTP by default.
+For DNS, also pass `dns_provider`, `dns_provider_credentials` and optionally
+`propagation_seconds`, as for NPM certificates. No stack files or environment
+variables are sent to NPM.
+
+Success returns 201 with `host_id` and `certificate_id`. Errors include 400 for
+invalid settings, 404 for a missing service, stack or certificate, and 409 for a
+busy stack, duplicate proxy domain or missing NPM connection. If host creation
+fails after obtaining a certificate, 502 includes `fields.certificate_id`. Check
+NPM for a completed host before retrying with that certificate. If the link alone
+fails, `fields.host_id` is also present. Do not retry creation. Inspect the host in
+NPM. Transport failures can leave the outcome unknown.
+
 ### Icons
 
 Stacks and deployments can have an icon; without one the UI shows a default for the kind.
@@ -1025,7 +1174,12 @@ stack, as on any stack (`./config` next to the compose file is not there).
   - `auth`: `none` (default), `token` (HTTPS; `username` defaults to `git`) or `ssh`.
   - `secret`: the token, or an unencrypted PEM private key. Stored sealed and never
     answered. Left out on `PUT`, the stored one stays as long as `repo_url`, `auth`,
-    `username` and `known_hosts` don't change; otherwise `400`.
+    `username` and `known_hosts` don't change; otherwise `400`. A new `secret` is also
+    saved to the user's account as a credential (only once the source is saved), named
+    `credential_name` or, by default, the host and username.
+  - `credential_id`: instead of `secret`, one of the user's saved credentials (its kind
+    must be `auth`; its username replaces `username`). Someone else's or an unknown one is
+    `400`, except the one the stack already uses, kept like a stored secret.
   - `known_hosts`: required for `ssh`, the output of `ssh-keyscan`. Nothing else is trusted.
   - `poll_seconds`: 0 (off, default), or 60 to 86400. See below.
 
@@ -1033,6 +1187,22 @@ stack, as on any stack (`./config` next to the compose file is not there).
   or lacks the file (a clone may take 256 MiB and 2 minutes, and no object in it may inflate past 128 MiB; it may hold at most 200k objects). The remote's words are only logged.
 - `GET .../stacks/{name}` adds `git`: the fields above without `secret`, plus `commit`,
   `last_error`, `checked_at` and `pulled_at`. `commit` is the commit of the stack's files.
+  `credential_id` is the saved credential the source uses (0 if none, or once its owner is
+  removed: the stack keeps its own sealed copy of the secret).
+- **Saved credentials.** `GET /api/v1/git-credentials` lists the caller's own:
+  `[{"id", "name", "auth", "username", "created_at"}]`, newest first; nobody else sees them.
+  `POST /api/v1/environments/{env}/git/test` takes the `git` fields (`compose_path` may be
+  left out) plus an optional `stack`, an existing stack whose stored secret may be kept,
+  and asks the repository for the ref's commit, ls-remote style → `{"commit"}`; `400`/`502`
+  as above. Nothing is saved, not even a new `secret`.
+  `POST /api/v1/environments/{env}/git/scan` takes the same body, lists the repository's
+  refs and shallow-clones `ref` (empty: the default branch) to walk its whole tree →
+  `{"commit", "ref", "default_branch", "branches", "tags", "compose_files", "env_files",
+  "truncated"}`. Compose files are those named `compose.y*ml`, `compose-*.y*ml`,
+  `compose.*.y*ml` or `docker-compose*.y*ml`, env files `.env*`, `*.env` or
+  `*.env.example`, in any folder; each list stops at 1000 (`truncated`). The web UI's git
+  form offers them in its second step, after the repository and login (and Test); it fills
+  in only the default branch. `400`/`502` as above; nothing is saved.
 - `PUT .../stacks/{name}` on such a stack answers `409` if `compose` differs; `env` can
   still be edited.
 - **Deploying.** `POST .../git/pull`, a stack webhook (`POST /api/v1/hooks/{id}`) and a
@@ -1281,7 +1451,16 @@ one after the other. The body:
 | `container.healthy` | the health check of a container notified as unhealthy turns healthy (up to a day after the notice's hour) | `container` | after the next `container.unhealthy` |
 | `agent.offline` | an agent environment that has connected before stays offline for 2 minutes | — | once a day while it stays offline; after it was back online, at the next outage |
 | `agent.online` | an agent notified as offline is back online | — | after the next `agent.offline` |
+| `certificate.expiring` | NPM certificate expires in 14 days or less, including expired certificates | `certificate` with `id` and `expires_on` | once per 24 hours per environment, certificate and expiry |
+| `certificate.renewal_failed` | a renewal request through nudge fails | `certificate` with `id` | immediately on each failed request |
 | `test` | `POST /api/v1/webhooks/{id}/test` | — | — |
+
+Both certificate events are opt-in. The payload also includes the environment.
+nudge checks live certificates on startup and hourly while an enabled webhook
+subscribes to expiry alerts. Missing or unparseable dates are skipped. NPM logs
+its own scheduled renewal failures internally, so nudge cannot report those
+attempts directly. A failed manual request does not prove the certificate stayed
+unchanged, especially after a timeout.
 
 Containers are watched through each online environment's Docker events (the stream the
 events WebSocket uses); environments are looked at every 30 seconds, so events while a

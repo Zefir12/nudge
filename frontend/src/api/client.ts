@@ -419,6 +419,8 @@ export const webhookEvents = [
   { event: 'container.exited', label: 'Container exited with an error' },
   { event: 'agent.offline', label: 'Agent offline' },
   { event: 'agent.online', label: 'Agent back online' },
+  { event: 'certificate.expiring', label: 'NPM certificate expires within 14 days' },
+  { event: 'certificate.renewal_failed', label: 'NPM renewal requested through nudge failed' },
 ] as const;
 
 // defaultWebhookEvents are a new webhook's events: the problems, without the recoveries.
@@ -490,6 +492,17 @@ export interface DockerInfo {
 export interface EnvironmentDetail extends Environment {
   docker: DockerInfo;
 }
+
+export interface NpmSettings {
+  url: string;
+  identity: string;
+}
+export const getNpmSettings = (env: number) => apiFetch<NpmSettings>(`/environments/${env}/npm`);
+export const connectNpm = (env: number, input: NpmSettings & { password?: string }, save: boolean) =>
+  apiFetch<NpmSettings>(`/environments/${env}/npm${save ? '' : '/test'}`, {
+    method: save ? 'PUT' : 'POST',
+    body: JSON.stringify(input),
+  });
 
 export const listEnvironments = () => apiFetch<Environment[]>('/environments');
 export const getEnvironment = (env: string) => apiFetch<EnvironmentDetail>(`/environments/${enc(env)}`);
@@ -653,6 +666,93 @@ export interface NetworkDetail extends Network {
 // enc escapes a path segment; image references contain slashes.
 const enc = encodeURIComponent;
 const envPath = (env: string, rest: string) => `/environments/${enc(env)}${rest}`;
+export interface NpmCertificate {
+  id: number;
+  provider: string;
+  nice_name: string;
+  domain_names: string[] | null;
+  expires_on: string;
+}
+export interface DnsProvider {
+  id: string;
+  name: string;
+  fields: string[];
+}
+export type CertificateRequest =
+  | {
+      provider: 'letsencrypt';
+      domain_names: string[];
+      dns_provider?: string;
+      dns_provider_credentials?: string;
+      propagation_seconds?: number;
+    }
+  | {
+      provider: 'other';
+      nice_name: string;
+      certificate: string;
+      certificate_key: string;
+      intermediate_certificate?: string;
+    };
+const certificatePath = (env: string) => envPath(env, '/npm/certificates');
+export const listCertificates = (env: string) => apiFetch<NpmCertificate[]>(certificatePath(env));
+export const listDnsProviders = (env: string) =>
+  apiFetch<DnsProvider[]>(certificatePath(env) + '/dns-providers');
+export const createCertificate = (env: string, input: CertificateRequest) =>
+  apiFetch<{ id: number }>(certificatePath(env), post(input));
+export const renewCertificate = (env: string, id: number) =>
+  apiFetch<void>(certificatePath(env) + '/' + id + '/renew', { method: 'POST' });
+export const deleteCertificate = (env: string, id: number) =>
+  apiFetch<void>(certificatePath(env) + '/' + id, { method: 'DELETE' });
+
+export interface ProxyTarget {
+  forward_scheme: 'http' | 'https';
+  forward_host: string;
+  forward_port: number;
+  advanced_config: string;
+}
+export interface ProxyLocation extends ProxyTarget {
+  id?: number;
+  path: string;
+  forward_path?: string;
+  access_list_id?: number;
+}
+export interface ProxyHostInput extends ProxyTarget {
+  domain_names: string[];
+  locations: ProxyLocation[];
+  ssl_forced: boolean;
+  hsts_enabled: boolean;
+  hsts_subdomains: boolean;
+  http2_support: boolean;
+  trust_forwarded_proto: boolean;
+  block_exploits: boolean;
+  caching_enabled: boolean;
+  allow_websocket_upgrade: boolean;
+  certificate_id: number;
+  access_list_id: number;
+}
+export interface ProxyHost extends ProxyHostInput {
+  id: number;
+  enabled: boolean;
+  meta: { nginx_online?: boolean };
+}
+export interface ProxyChoices {
+  certificates: { id: number; nice_name: string; domain_names: string[] }[];
+  access_lists: { id: number; name: string }[];
+}
+const proxyPath = (env: string) => envPath(env, '/npm/proxy-hosts');
+export const listProxyHosts = (env: string) => apiFetch<ProxyHost[]>(proxyPath(env));
+export const getProxyHost = (env: string, id: number) => apiFetch<ProxyHost>(proxyPath(env) + '/' + id);
+export const proxyChoices = (env: string) => apiFetch<ProxyChoices>(proxyPath(env) + '/choices');
+export const saveProxyHost = (env: string, id: number | undefined, input: ProxyHostInput) =>
+  id === undefined
+    ? apiFetch<ProxyHost>(proxyPath(env), post(input))
+    : apiFetch<ProxyHost>(proxyPath(env) + '/' + id, { method: 'PUT', body: JSON.stringify(input) });
+export const changeProxyHost = (env: string, id: number, action: 'enable' | 'disable' | 'delete') => {
+  const path = proxyPath(env) + '/' + id;
+  return action === 'delete'
+    ? apiFetch<void>(path, { method: 'DELETE' })
+    : apiFetch<void>(path + '/' + action, { method: 'POST' });
+};
 
 export const listContainers = (env: string) => apiFetch<ContainerSummary[]>(envPath(env, '/containers'));
 export const getContainer = (env: string, id: string) =>
@@ -1312,9 +1412,14 @@ export interface StackGit {
   last_error: string;
   checked_at?: string;
   pulled_at?: string;
+  // credential_id is the saved credential the stack uses (0: none); only its owner finds it
+  // in their listGitCredentials.
+  credential_id?: number;
 }
 
-// StackGitInput sets a stack's repository; a left-out secret keeps the stored one.
+// StackGitInput sets a stack's repository; a left-out secret keeps the stored one. A new
+// secret is saved to the user's account (as credential_name, by default the host and
+// username); credential_id picks a saved one instead.
 export interface StackGitInput {
   repo_url: string;
   ref: string;
@@ -1327,12 +1432,14 @@ export interface StackGitInput {
   secret?: string;
   known_hosts: string;
   poll_seconds: number;
+  credential_id?: number;
+  credential_name?: string;
 }
 
 export const emptyStackGit = (): StackGitInput => ({
   repo_url: '',
   ref: '',
-  compose_path: 'compose.yaml',
+  compose_path: '',
   env_path: '',
   env_example_path: '',
   auth: 'none',
@@ -1342,13 +1449,87 @@ export const emptyStackGit = (): StackGitInput => ({
   poll_seconds: 0,
 });
 
-// stackGitBody drops an empty secret, which means "keep the stored one".
-const stackGitBody = ({ secret, ...rest }: StackGitInput) => (secret ? { ...rest, secret } : rest);
+// stackGitBody drops an empty secret, which means "keep the stored one", and an unset
+// credential.
+const stackGitBody = ({ secret, credential_id, credential_name, ...rest }: StackGitInput) => ({
+  ...rest,
+  ...(secret ? { secret } : {}),
+  ...(credential_id ? { credential_id } : {}),
+  ...(secret && credential_name ? { credential_name } : {}),
+});
+
+// GitCredential is a token or SSH key the user saved from the git stack form; its secret
+// never comes back.
+export interface GitCredential {
+  id: number;
+  name: string;
+  auth: 'token' | 'ssh';
+  username: string;
+  created_at: string;
+}
+
+// listGitCredentials lists the user's own saved git credentials.
+export const listGitCredentials = () => apiFetch<GitCredential[]>('/git-credentials');
+// testStackGit tries a repository with the form's credential, saving nothing: the commit
+// its ref points at. stack is the stack being edited, whose stored credential it may use.
+export const testStackGit = (env: string, git: StackGitInput, stack?: string) =>
+  apiFetch<{ commit: string }>(
+    envPath(env, '/git/test'),
+    post({ ...stackGitBody(git), ...(stack ? { stack } : {}) }),
+  );
+
+// GitScan is what a repository offers the git stack form: its branches and tags, and the
+// compose and env files at the head of ref (the default branch when none was asked).
+export interface GitScan {
+  commit: string;
+  ref: string;
+  default_branch: string;
+  branches: string[];
+  tags: string[];
+  compose_files: string[];
+  env_files: string[];
+  truncated: boolean;
+}
+
+// scanStackGit reads a repository with the form's credential, saving nothing, and lists
+// what the form's second step offers.
+export const scanStackGit = (env: string, git: StackGitInput, stack?: string) =>
+  apiFetch<GitScan>(envPath(env, '/git/scan'), post({ ...stackGitBody(git), ...(stack ? { stack } : {}) }));
 
 export interface StackService {
   name: string;
   containers: ContainerSummary[];
 }
+
+export interface ExposureInput {
+  service: string;
+  domain: string;
+  forward_scheme: string;
+  forward_host: string;
+  forward_port: number;
+  access_list_id: number;
+  certificate_id: number;
+  ssl_forced: boolean;
+  allow_websocket_upgrade: boolean;
+  dns_provider?: string;
+  dns_provider_credentials?: string;
+  propagation_seconds?: number;
+}
+export interface Exposure {
+  service: string;
+  host_id: number;
+  domain_names: string[];
+  forward_host: string;
+  forward_port: number;
+  enabled: boolean;
+  certificate_id: number;
+  expires_on: string;
+  certificate_status: 'valid' | 'expiring' | 'expired' | 'missing' | 'unknown' | 'none';
+}
+const exposurePath = (env: string, stack: string) => envPath(env, '/stacks/' + enc(stack) + '/exposures');
+export const listExposures = (env: string, stack: string) => apiFetch<Exposure[]>(exposurePath(env, stack));
+export const exposeService = (env: string, stack: string, input: ExposureInput) =>
+  apiFetch<{ host_id: number; certificate_id: number }>(exposurePath(env, stack), post(input));
 
 export interface StackFiles {
   compose: string;
@@ -1761,3 +1942,37 @@ export const listDeploymentRuns = (name: string) => apiFetch<DeploymentRun[]>(de
 // deploy queues a run and answers it at once (queued or running).
 export const deploy = (name: string, variables: Record<string, string>) =>
   apiFetch<DeploymentRun>(depPath(name, '/deploys'), post({ variables }));
+
+export type RoutingKind = 'redirection-hosts' | 'streams' | 'dead-hosts';
+export interface RoutingRule {
+  id: number;
+  enabled: boolean;
+  certificate_id: number;
+  domain_names: string[] | null;
+  ssl_forced: boolean;
+  http2_support: boolean;
+  hsts_enabled: boolean;
+  hsts_subdomains: boolean;
+  advanced_config: string;
+  forward_scheme: string;
+  forward_http_code: number;
+  forward_domain_name: string;
+  preserve_path: boolean;
+  block_exploits: boolean;
+  incoming_port: number;
+  forwarding_host: string;
+  forwarding_port: number;
+  tcp_forwarding: boolean;
+  udp_forwarding: boolean;
+}
+const routingPath = (env: string, kind: RoutingKind) => envPath(env, '/npm/routing/' + kind);
+export const listRules = (env: string, kind: RoutingKind) => apiFetch<RoutingRule[]>(routingPath(env, kind));
+export function saveRule(env: string, kind: RoutingKind, rule: RoutingRule) {
+  const { id, enabled: _enabled, ...body } = rule;
+  return apiFetch<RoutingRule>(routingPath(env, kind) + (id ? '/' + id : ''), {
+    method: id ? 'PUT' : 'POST',
+    body: JSON.stringify(body),
+  });
+}
+export const deleteRule = (env: string, kind: RoutingKind, id: number) =>
+  apiFetch<void>(routingPath(env, kind) + '/' + id, { method: 'DELETE' });

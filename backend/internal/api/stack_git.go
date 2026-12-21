@@ -30,14 +30,24 @@ type stackGitRequest struct {
 	Secret      *string `json:"secret"`
 	KnownHosts  string  `json:"known_hosts"`
 	PollSeconds int64   `json:"poll_seconds"`
+	// CredentialID picks one of the user's saved credentials instead of a secret.
+	CredentialID int64 `json:"credential_id"`
+	// CredentialName names the credential a new secret is saved as.
+	CredentialName string `json:"credential_name"`
 }
 
-func (req stackGitRequest) input() gitstacks.Input {
-	return gitstacks.Input{
+// input is req as user's: a new secret is saved as their credential.
+func (req stackGitRequest) input(r *http.Request) gitstacks.Input {
+	in := gitstacks.Input{
 		RepoURL: req.RepoURL, Ref: req.Ref, ComposePath: req.ComposePath, EnvPath: req.EnvPath, EnvExamplePath: req.EnvExamplePath,
 		Auth:     gitstacks.AuthKind(req.Auth),
 		Username: req.Username, Secret: req.Secret, KnownHosts: req.KnownHosts, Poll: time.Duration(req.PollSeconds) * time.Second,
+		CredentialID: req.CredentialID, CredentialName: req.CredentialName,
 	}
+	if u, ok := userFrom(r.Context()); ok {
+		in.User = u.ID
+	}
+	return in
 }
 
 // stackGitResponse is a stack's git source; its secret never leaves the server.
@@ -55,6 +65,9 @@ type stackGitResponse struct {
 	LastError      string    `json:"last_error"`
 	CheckedAt      time.Time `json:"checked_at,omitzero"`
 	PulledAt       time.Time `json:"pulled_at,omitzero"`
+	// CredentialID is the saved credential the source uses (0: none); only its owner
+	// finds it in their list.
+	CredentialID int64 `json:"credential_id"`
 }
 
 func toStackGit(src gitstacks.Source) *stackGitResponse {
@@ -62,7 +75,7 @@ func toStackGit(src gitstacks.Source) *stackGitResponse {
 		RepoURL: src.RepoURL, Ref: src.Ref, ComposePath: src.ComposePath, EnvPath: src.EnvPath, EnvExamplePath: src.EnvExamplePath,
 		Auth:     string(src.Auth),
 		Username: src.Username, KnownHosts: src.KnownHosts, PollSeconds: int64(src.Poll / time.Second), Commit: src.Commit,
-		LastError: src.LastError, CheckedAt: src.CheckedAt, PulledAt: src.PulledAt,
+		LastError: src.LastError, CheckedAt: src.CheckedAt, PulledAt: src.PulledAt, CredentialID: src.CredentialID,
 	}
 }
 
@@ -132,7 +145,7 @@ func (s *server) setStackGit(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "read stack", err)
 		return
 	}
-	src, err := s.gitStacks.Prepare(r.Context(), env.ID, name, req.input())
+	src, err := s.gitStacks.Prepare(r.Context(), env.ID, name, req.input(r))
 	if err != nil {
 		s.gitInputError(w, "set stack source", err)
 		return
