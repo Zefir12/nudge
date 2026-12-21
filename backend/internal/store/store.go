@@ -13,9 +13,10 @@ import (
 	"io/fs"
 	"net/url"
 	"path/filepath"
+	"time"
 
 	// Registers the pure-Go "sqlite" driver, so the binary stays static.
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
 
 // FileName is the database file inside the data directory.
@@ -58,7 +59,7 @@ func OpenDB(ctx context.Context, path string, fsys fs.FS, dir string) (*sql.DB, 
 	db.SetMaxOpenConns(1)
 	db.SetConnMaxLifetime(0)
 	db.SetConnMaxIdleTime(0)
-	if err := db.PingContext(ctx); err != nil {
+	if err := pingOnOpen(ctx, db); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
@@ -67,6 +68,25 @@ func OpenDB(ctx context.Context, path string, fsys fs.FS, dir string) (*sql.DB, 
 		return nil, fmt.Errorf("migrate %s: %w", path, err)
 	}
 	return db, nil
+}
+
+// Two fresh connections can race to switch the database to WAL. SQLite
+// can return SQLITE_BUSY immediately on that lock upgrade, bypassing its
+// busy handler. Retry only connection setup, never migrations or writes.
+func pingOnOpen(ctx context.Context, db *sql.DB) error {
+	const sqliteBusy = 5
+	for delay := 10 * time.Millisecond; ; delay *= 2 {
+		err := db.PingContext(ctx)
+		var se *sqlite.Error
+		if err == nil || !errors.As(err, &se) || se.Code()&0xff != sqliteBusy || delay > 320*time.Millisecond {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+		}
+	}
 }
 
 // dsn sets the busy timeout first, so the WAL switch also waits for other writers, and
