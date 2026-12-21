@@ -100,6 +100,7 @@ export function createAppRouter(history: RouterHistory) {
         component: () => import('./views/NetworkView.vue'),
         meta: { users: true },
       },
+      { path: '/env/:env/routing', name: 'routing', component: () => import('./views/RoutingView.vue') },
       {
         path: '/env/:env/certificates',
         name: 'certificates',
