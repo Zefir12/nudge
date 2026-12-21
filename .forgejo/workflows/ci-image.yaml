@@ -1,0 +1,91 @@
+# Builds the CI image (.forgejo/ci/Dockerfile) that ci.yaml's test and lint jobs run in,
+# and pushes it as registrydedic.zefirlabs.net/nudge-ci:go<GO_VERSION>-lint<LINT_VERSION>,
+# the tag read from the Dockerfile's ARGs. A version bump is a new tag, so a pushed tag
+# never changes meaning, and ci.yaml moves to it only when its own tags are changed too.
+# On a pull request that touches the image it only builds, as a check. On a push to
+# develop it builds and pushes. Run it by hand on a branch that bumps the versions before
+# that branch's ci can pass: ci.yaml there already names the new tag, which only this
+# workflow can push (no image is ever pushed from a workstation).
+# kaniko builds it as the job's container, as image.yaml does (see there for why): no
+# Docker socket and no node, so the commit comes in as an archive.
+name: ci-image
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - .forgejo/ci/**
+      - .forgejo/workflows/ci-image.yaml
+  pull_request:
+    paths:
+      - .forgejo/ci/**
+      - .forgejo/workflows/ci-image.yaml
+  workflow_dispatch:
+
+concurrency:
+  group: ci-image-${{ forgejo.ref }}
+  cancel-in-progress: ${{ forgejo.event_name == 'pull_request' }}
+
+jobs:
+  image:
+    name: image (nudge-ci)
+    runs-on: docker
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/osscontainertools/kaniko:v1.29.1-debug@sha256:ebc38a988e5aa1aaea99240e931aeeeff9d8e6bb5a0bd0e00eaf79973bf0a773 # same as image.yaml
+    env:
+      IMAGE: registrydedic.zefirlabs.net/nudge-ci
+      SHA: ${{ forgejo.sha }}
+    steps:
+      # The commit as an archive, as in image.yaml (same token caveats); only the CI
+      # image's directory is kept as the build context.
+      - name: Fetch source
+        env:
+          TOKEN: ${{ forgejo.token }}
+          URL: ${{ forgejo.server_url }}/api/v1/repos/${{ forgejo.repository }}/archive
+        run: |
+          wget -q -O src.tar.gz --header "Authorization: token $TOKEN" "$URL/$SHA.tar.gz"
+          mkdir src
+          tar -xzf src.tar.gz -C src
+          rm src.tar.gz
+          set -- src/*
+          if [ $# -ne 1 ] || [ ! -f "$1/.forgejo/ci/Dockerfile" ]; then
+            echo "unexpected archive layout: $*" >&2
+            exit 1
+          fi
+          mv "$1/.forgejo/ci" context
+
+      # The tag comes from the Dockerfile's ARG defaults, so it can't drift from what the
+      # image holds. Kept in a file in the workspace for the later steps.
+      - name: Tag
+        run: |
+          go=$(sed -n 's/^ARG GO_VERSION=//p' context/Dockerfile)
+          lint=$(sed -n 's/^ARG LINT_VERSION=//p' context/Dockerfile)
+          if [ -z "$go" ] || [ -z "$lint" ]; then
+            echo "GO_VERSION or LINT_VERSION missing from .forgejo/ci/Dockerfile" >&2
+            exit 1
+          fi
+          echo "go$go-lint$lint" > tag
+          echo "tag: $IMAGE:go$go-lint$lint"
+
+      # Builds without registry credentials in the container, as in image.yaml.
+      - name: Build
+        env:
+          EVENT_NAME: ${{ forgejo.event_name }}
+        run: |
+          set -- --single-snapshot --no-push
+          if [ "$EVENT_NAME" != pull_request ]; then
+            set -- "$@" --destination "$IMAGE:$(cat tag)" --tar-path "$PWD/image.tar"
+          fi
+          /kaniko/executor --context "dir://$PWD/context" --dockerfile "$PWD/context/Dockerfile" "$@"
+
+      - name: Push
+        if: forgejo.event_name != 'pull_request'
+        env:
+          DOCKER_CONFIG: /kaniko/.docker
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: |
+          printf '%s' "$REGISTRY_PASSWORD" |
+            /kaniko/executor login "${IMAGE%%/*}" --username "$REGISTRY_USER" --password-stdin
+          /kaniko/executor push "$PWD/image.tar" --destination "$IMAGE:$(cat tag)"

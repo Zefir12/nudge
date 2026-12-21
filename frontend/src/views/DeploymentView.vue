@@ -150,10 +150,16 @@ const tokenScopes = ref<DeployScope[]>(['deploy', 'runs:read']);
 const created = ref<CreatedDeployToken | null>(null);
 const onCreateToken = () =>
   run(async () => {
+    const targets = tokenTargets.value
+      .trim()
+      .split(/[,\s]+/)
+      .filter(Boolean);
+    if (tokenTargets.value.trim() && !targets.length)
+      throw new Error('Enter a target name or leave the field blank.');
     created.value = await createDeployToken(name.value, {
       name: tokenName.value.trim(),
       scopes: tokenScopes.value,
-      ...(tokenTargets.value.trim() ? { targets: tokenTargets.value.trim().split(/[,\s]+/) } : {}),
+      ...(targets.length ? { targets } : {}),
     });
     tokenName.value = '';
     tokenTargets.value = '';
@@ -305,7 +311,8 @@ function imagesLabel(images: string) {
     <FoldCard v-if="can('manage_tokens')" fold-id="deployment.deploy-tokens" :force-open="!!created">
       <template #title>Deploy tokens</template>
       <p class="muted">
-        Separate target names with commas. Leaving this blank grants only the original stack.
+        Tokens work only for this deployment’s deploys, previews, releases and run history. Separate target
+        names with commas. Leaving this blank grants only the original stack.
       </p>
       <div v-if="created" class="created" aria-live="polite">
         <p>Token "{{ created.name }}" created. Copy it now: it is shown only once.</p>
@@ -314,7 +321,7 @@ function imagesLabel(images: string) {
         <button type="button" @click="created = null">Done</button>
       </div>
       <form class="row" @submit.prevent="onCreateToken">
-        <label>Target names<input v-model="tokenTargets" placeholder="default" /></label>
+        <label>Target names<input v-model="tokenTargets" name="token-targets" placeholder="default" /></label>
         <label>
           Name
           <input
@@ -339,6 +346,7 @@ function imagesLabel(images: string) {
               <th>Name</th>
               <th>Token</th>
               <th>Scopes</th>
+              <th>Targets</th>
               <th>Last used</th>
               <th></th>
             </tr>
@@ -350,6 +358,7 @@ function imagesLabel(images: string) {
                 <code>{{ t.prefix }}…</code>
               </td>
               <td>{{ t.scopes.join(', ') }}</td>
+              <td>{{ t.targets?.join(', ') || (t.targets ? 'None' : 'default') }}</td>
               <td>{{ formatDate(t.last_used_at, 'never') }}</td>
               <td>
                 <button type="button" class="danger" :disabled="busy" @click="onRevokeToken(t)">

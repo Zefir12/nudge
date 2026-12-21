@@ -1862,6 +1862,7 @@ export interface DeploymentMember {
 export type DeployScope = 'deploy' | 'runs:read';
 
 export interface DeployToken {
+  targets?: string[];
   id: number;
   name: string;
   prefix: string;

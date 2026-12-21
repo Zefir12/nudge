@@ -72,6 +72,7 @@ func (s *server) serveReleases(w http.ResponseWriter, r *http.Request, c deployC
 			return
 		}
 		source = rel.Source
+		c.req.RetryOf = rel.ID
 	} else if r.Method == http.MethodGet {
 		ids, err := s.deployments.ReleaseIDs(ctx, c.d.ID)
 		if err != nil {
