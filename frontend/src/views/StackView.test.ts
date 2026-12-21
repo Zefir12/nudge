@@ -342,3 +342,71 @@ describe('StackView', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/env/1/stacks'));
   });
 });
+
+it('exposes services by network or published port and reuses a certificate after partial failure', async () => {
+  const stack = web();
+  const app = stack.services[0]!;
+  const ctrWithPort = {
+    ...app.containers[0]!,
+    ports: [{ private_port: 8080, public_port: 9080, host_ip: '0.0.0.0', protocol: 'tcp' }],
+  };
+  const inputs: Record<string, unknown>[] = [];
+  const path = '/environments/1/stacks/web/exposures';
+  stubApi({
+    'GET /environments/1/stacks/web': {
+      body: { ...stack, env: 'SECRET=hidden', services: [{ name: 'app', containers: [ctrWithPort] }] },
+    },
+    'GET /environments/1/npm/proxy-hosts/choices': { body: { certificates: [], access_lists: [] } },
+    ['GET ' + path]: () => ({
+      body:
+        inputs.length === 2
+          ? [
+              {
+                host_id: 5,
+                certificate_id: 7,
+                service: 'app',
+                domain_names: ['external.example.org'],
+                enabled: true,
+                forward_host: '192.0.2.1',
+                forward_port: 9080,
+                certificate_status: 'expiring',
+              },
+            ]
+          : [],
+    }),
+    ['POST ' + path]: (init) => {
+      inputs.push(JSON.parse(String(init?.body)));
+      return inputs.length === 1
+        ? { status: 502, body: { error: 'Certificate #7 is available', fields: { certificate_id: '7' } } }
+        : { status: 201, body: { certificate_id: 7, host_id: 5 } };
+    },
+  });
+  const { wrapper } = await mountView();
+  await button(wrapper, 'Expose this service').trigger('click');
+  await flushPromises();
+  const form = wrapper.get('input[name=domain]').element.closest('form')!;
+  const input = (key: string) => wrapper.get('input[name=' + key + ']');
+  expect(input('host').element).toHaveProperty('value', 'web-app-1');
+  expect(input('port').element).toHaveProperty('value', '8080');
+  await input('domain').setValue('app.example.org');
+  await wrapper.get('select[name=mode]').setValue('published');
+  expect(input('port').element).toHaveProperty('value', '9080');
+  expect(input('host').element).toHaveProperty('value', '');
+  await input('host').setValue('192.0.2.1');
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  await flushPromises();
+  expect(wrapper.text()).toContain('Certificate #7 is available');
+  expect(wrapper.get('select[name=certificate]').element).toHaveProperty('value', '7');
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  await flushPromises();
+  expect(inputs[0]).toMatchObject({
+    service: 'app',
+    forward_host: '192.0.2.1',
+    forward_port: 9080,
+    certificate_id: 0,
+  });
+  expect(inputs[1]).toMatchObject({ certificate_id: 7 });
+  expect(JSON.stringify(inputs)).not.toContain('hidden');
+  expect(wrapper.text()).toContain('external.example.org');
+  expect(wrapper.text()).toContain('Certificate expiring');
+});

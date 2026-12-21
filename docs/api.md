@@ -1068,6 +1068,45 @@ is in the audit log with the stack's name as its target.
   (take it down first). On an agent environment the agent's copy is deleted too, so the
   agent must be online (`503` otherwise); an agent too old for stacks never had one.
 
+### Stack domains and certificates
+
+Admin only. `GET /api/v1/environments/{env}/stacks/{id}/exposures` returns the
+proxy hosts linked through this stack. Each entry has `service`, `host_id`,
+`domain_names`, `forward_host`, `forward_port`, `enabled`, `certificate_id`,
+`expires_on` and `certificate_status` (valid, expiring within 14 days, expired,
+missing, unknown or none). Status describes the recorded expiry, not a live TLS
+handshake. nudge stores only host IDs associated with stack and service names.
+It reads current domains and certificates from NPM. Unlinked hosts are omitted.
+Changing the NPM origin or removing a stack clears its links. Neither operation
+deletes the NPM hosts or certificates. Remove obsolete routes separately.
+
+`POST` to the same path exposes one service that has a container in the named
+stack. An agent environment uses its Docker tunnel to check the Compose labels.
+The nudge server contacts NPM directly. Example request for a shared network
+
+```json
+{"service":"app","domain":"app.example.org","forward_scheme":"http",
+ "forward_host":"web-app-1","forward_port":8080,"ssl_forced":true,
+ "allow_websocket_upgrade":true,"access_list_id":0,"certificate_id":0}
+```
+
+Choose a hostname reachable on NPM's Docker network and an internal port, or the
+Docker host address and a published port. Verify these values from NPM's network.
+Zero `access_list_id` means public access. Set DNS records before issuing.
+A positive `certificate_id` selects an existing certificate. Verify it covers
+the domain. Zero requests a new Let's Encrypt certificate via HTTP by default.
+For DNS, also pass `dns_provider`, `dns_provider_credentials` and optionally
+`propagation_seconds`, as for NPM certificates. No stack files or environment
+variables are sent to NPM.
+
+Success returns 201 with `host_id` and `certificate_id`. Errors include 400 for
+invalid settings, 404 for a missing service, stack or certificate, and 409 for a
+busy stack, duplicate proxy domain or missing NPM connection. If host creation
+fails after obtaining a certificate, 502 includes `fields.certificate_id`. Check
+NPM for a completed host before retrying with that certificate. If the link alone
+fails, `fields.host_id` is also present. Do not retry creation. Inspect the host in
+NPM. Transport failures can leave the outcome unknown.
+
 ### Icons
 
 Stacks and deployments can have an icon; without one the UI shows a default for the kind.

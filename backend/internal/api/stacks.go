@@ -477,6 +477,11 @@ func (s *server) removeStack(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
+		if s.npm != nil {
+			if err := s.npm.ForgetStack(ctx, env.ID, name); err != nil {
+				return err
+			}
+		}
 		if s.icons != nil {
 			if err := s.icons.RemoveStack(ctx, env.ID, name); err != nil {
 				return err
