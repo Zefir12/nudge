@@ -106,6 +106,10 @@ NAME=value` (token in `NUDGE_DEPLOY_TOKEN`, server also from `NUDGE_SERVER_URL`)
 prints the progress and exits 0 only when the run succeeded. See
 [docs/deployments.md](docs/deployments.md).
 
+For local applications with Nginx Proxy Manager and private lifecycle endpoints,
+admins can use [blue/green rollouts](docs/handoff.md) to drain connections or
+transfer a live snapshot before retiring the previous container.
+
 Admins download an encrypted backup from the UI's Backup page (or `POST /api/v1/backup`);
 `nudge restore -file B -passphrase-file P` puts one back with the server stopped. See
 [docs/config/server.md](docs/config/server.md#backup-and-restore).

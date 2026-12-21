@@ -1976,3 +1976,50 @@ export function saveRule(env: string, kind: RoutingKind, rule: RoutingRule) {
 }
 export const deleteRule = (env: string, kind: RoutingKind, id: number) =>
   apiFetch<void>(routingPath(env, kind) + '/' + id, { method: 'DELETE' });
+
+export interface RolloutInput {
+  mode: 'drain' | 'handoff';
+  service: string;
+  host_id: number;
+  domain: string;
+  network: string;
+  compose: string;
+  source_id: string;
+  source_origin: string;
+  source_token: string;
+  target_origin: string;
+  target_token: string;
+  wait_seconds: number;
+  grace_seconds: number;
+  max_seconds: number;
+}
+
+export interface RolloutStatus {
+  phase:
+    | 'idle'
+    | 'queued'
+    | 'provisioning'
+    | 'handoff'
+    | 'draining'
+    | 'retiring'
+    | 'complete'
+    | 'aborted'
+    | 'failed';
+  mode?: RolloutInput['mode'];
+  source?: string;
+  candidate?: string;
+  active?: string;
+  message?: string;
+  activity?: { sessions: number; requests: number; websockets: number; jobs: number };
+  window: { deadline: string; zero_since: string };
+  updated_at: string;
+}
+
+export const getRollout = (name: string) => apiFetch<RolloutStatus>(depPath(name, '/rollout'));
+export const startRollout = (name: string, input: RolloutInput) =>
+  apiFetch<RolloutStatus>(depPath(name, '/rollout'), post(input));
+export const setDrainDeadline = (name: string, candidate: string, seconds: number) =>
+  apiFetch<RolloutStatus>(depPath(name, '/rollout'), {
+    method: 'PATCH',
+    body: JSON.stringify({ candidate, seconds }),
+  });

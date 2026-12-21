@@ -1647,6 +1647,62 @@ even when you can't see that deployment); at most 1000 deployments.
   the run, is replaced by `[a line was hidden: it contains a value from the stack's
   .env]`; the run's own variable values stay visible, as the run shows them anyway.
 
+### Blue/green rollouts
+
+Admin only. Use `/api/v1/deployments/{name}/rollout` for one local application
+service linked to Nginx Proxy Manager. Read [the application contract](handoff.md)
+before starting. This is separate from the in-place deploy queue. A rollout
+requires application cooperation even in drain mode.
+
+- GET returns current status, starting with `{"phase":"idle"}` (time fields
+  may be zero). Monitor every five seconds. Status includes mode, source,
+  candidate, active, updated_at, message, window.deadline, window.zero_since
+  and activity when known. Timestamps are UTC. A year-one deadline means no
+  forced expiry. Missing activity means unknown.
+- POST accepts the following JSON. A 202 queues provisioning after checking
+  the linked route, release marker and source container. A 409 indicates
+  an unavailable or conflicting source, platform or rollout. Only a single
+  running container of the selected service is supported.
+
+```json
+{
+  "mode": "drain",
+  "service": "app",
+  "host_id": 7,
+  "domain": "game.example.org",
+  "network": "npm_proxy",
+  "compose": "services:\n  app:\n    image: registry.example.org/game:2\n    environment:\n      NUDGE_RELEASE_ID: ${COMPOSE_PROJECT_NAME}\n      START_PASSIVE: 'true'",
+  "source_id": "release-blue",
+  "source_origin": "https://blue.internal",
+  "source_token": "<old control credential>",
+  "target_origin": "https://{release}.internal",
+  "target_token": "<new control credential>",
+  "wait_seconds": 120,
+  "grace_seconds": 30,
+  "max_seconds": 1800
+}
+```
+
+Choose `drain` for continuing existing connections or `handoff` for direct
+snapshot transfer. Use a self-contained application definition without
+secrets, published ports or mounts. The operator supplies a pre-existing
+trusted Docker network shared with NPM. The target origin can contain
+`{release}`, replaced by the generated project name. Use distinct private
+HTTPS origins and distinct tokens. Control tokens are never returned.
+The Compose wait is 1–1800 seconds, idle grace 0–86400 seconds and maximum
+drain 0–604800 seconds from activation. Zero maximum disables forced expiry.
+
+Phases progress through queued, provisioning, handoff, draining, retiring
+and complete. Failed and aborted are terminal. Check the message before
+cleaning up a failed candidate. Subsequent rollouts use the current active
+release as source and retain the original stack service link.
+
+PATCH with `{"candidate":"<current candidate>","seconds":600}` sets the
+deadline relative to now during draining. Use 0 to finish at the next check,
+even if activity is positive or unknown. This can disconnect players and
+lose remaining work. Neither expiry nor manual finishing bypasses the
+new release and route checks. A stale candidate or busy worker returns 409.
+
 ### Audit log
 Every `POST`, `PUT`, `PATCH` and `DELETE` that reaches a route is recorded after it is
 answered, by one middleware: time, user, the API token's name (empty for a session), the

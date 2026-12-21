@@ -46,10 +46,17 @@ describe('NetworkView', () => {
     const remove = wrapper.findAll('button').find((b) => b.text() === 'Remove')!;
     await remove.trigger('click');
     expect(fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+    const push = vi.spyOn(router, 'push');
     confirm.mockReturnValue(true);
     await remove.trigger('click');
     await flushPromises();
-    // The list view's chunk loads first.
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('networks'));
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/environments/1/networks/n2abcdef',
+      expect.objectContaining({ method: 'DELETE' }),
+    );
+    expect(push).toHaveBeenCalledTimes(1);
+    // Navigation includes loading the lazy list view. Await the real push.
+    await push.mock.results[0]!.value;
+    expect(router.currentRoute.value.name).toBe('networks');
   });
 });
