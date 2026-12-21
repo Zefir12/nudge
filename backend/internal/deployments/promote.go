@@ -63,11 +63,10 @@ func (r *ReleaseRequest) Promote(source Release) error {
 
 // awaitHost yields the worker slot while a disconnected agent is unavailable.
 // The queue tail changes as soon as another release selects this physical stack.
-func (s *Service) awaitHost(id int64, p Planned, actor Request, tail chan struct{}) bool {
+func (s *Service) awaitHost(id int64, p Planned, actor Request, tail chan struct{}, deadline time.Time) bool {
 	if p.Reconnect == 0 {
 		return true
 	}
-	deadline := s.clock.Now().Add(time.Duration(p.Reconnect) * time.Second)
 	for {
 		if s.ctx.Err() != nil || actor.Online == nil || !s.clock.Now().Before(deadline) {
 			return false

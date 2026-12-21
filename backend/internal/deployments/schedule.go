@@ -61,6 +61,22 @@ func (cfg Schedule) order(plan []Planned) error {
 		}
 		previous, start = start, end
 	}
+	return validatePlan(plan)
+}
+
+// validatePlan also guards direct calls to StartRelease. Duplicate bindings
+// would introduce an implicit FIFO edge outside the dependency graph.
+func validatePlan(plan []Planned) error {
+	index := map[string]int{}
+	stacks := map[stackRef]bool{}
+	for i, p := range plan {
+		key := stackRef{p.Target.Environment, p.Target.Stack}
+		if _, exists := index[p.Target.Name]; exists || stacks[key] {
+			return &InputError{Msg: "duplicate release target or stack"}
+		}
+		index[p.Target.Name] = i
+		stacks[key] = true
+	}
 	states := make([]int, len(plan))
 	var visit func(int) bool
 	visit = func(i int) bool {
@@ -69,7 +85,8 @@ func (cfg Schedule) order(plan []Planned) error {
 		}
 		states[i] = 1
 		for _, dep := range plan[i].After {
-			if !visit(index[dep]) {
+			j, ok := index[dep]
+			if !ok || !visit(j) {
 				return false
 			}
 		}
@@ -90,18 +107,21 @@ func (s *Service) PauseRelease(ctx context.Context, d, id int64, paused bool) er
 	return err
 }
 
-func (s *Service) waitForResume(id int64) bool {
+func (s *Service) waitForResume(id int64, deadline time.Time) (bool, error) {
 	for {
+		if !deadline.IsZero() && !s.clock.Now().Before(deadline) {
+			return false, context.DeadlineExceeded
+		}
 		var paused, cancelled bool
 		if err := s.db.QueryRowContext(s.ctx, "SELECT paused,cancelled FROM releases WHERE id=?", id).Scan(&paused, &cancelled); err != nil || cancelled {
-			return false
+			return false, err
 		}
 		if !paused {
-			return true
+			return true, nil
 		}
 		select {
 		case <-s.ctx.Done():
-			return false
+			return false, s.ctx.Err()
 		case <-s.clock.After(time.Second):
 		}
 	}

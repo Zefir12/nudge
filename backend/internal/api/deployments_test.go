@@ -228,10 +228,17 @@ func TestScopedPreview(t *testing.T) {
 		t.Fatal(rec.Code, rec.Body)
 	}
 	rec = do(t, st.h, request{method: "POST", path: "/api/v1/deployments/shop/tokens", cookie: st.cookie,
-		body: `{"name":"workers","scopes":["deploy"],"groups":["workers"]}`})
+		body: `{"name":"workers","scopes":["deploy","runs:read"],"groups":["workers"]}`})
 	var token createDeployTokenResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &token); err != nil || rec.Code != http.StatusCreated {
 		t.Fatal(rec.Code, err)
+	}
+	if len(token.Targets) != 1 || token.Targets[0] != "worker" {
+		t.Fatal(token.Targets)
+	}
+	rec = do(t, st.h, request{method: "GET", path: "/api/v1/deployments/shop/deploys", headers: bearer(token.Token)})
+	if rec.Code != http.StatusForbidden {
+		t.Fatal(rec.Code)
 	}
 	for _, tc := range []struct {
 		key, body string

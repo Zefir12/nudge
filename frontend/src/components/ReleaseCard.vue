@@ -106,6 +106,19 @@ async function apply() {
   groups.value = [];
   vars.value = {};
 }
+let stackRequest = 0;
+async function loadStacks() {
+  const request = ++stackRequest;
+  stack.value = '';
+  stacks.value = [];
+  error.value = '';
+  try {
+    const result = await listStacks(String(env.value));
+    if (!closed && request === stackRequest) stacks.value = result.map((s) => s.name);
+  } catch (e) {
+    if (!closed && request === stackRequest) error.value = String(e);
+  }
+}
 function attach() {
   if (!config.value || !stack.value || !alias.value) return;
   config.value.targets.push({ name: alias.value, environment: env.value, stack: stack.value, variables: [] });
@@ -158,17 +171,7 @@ async function launch(retry?: number) {
         <summary>Attach a stack</summary>
         <form class="row" @submit.prevent="attach">
           <label
-            >Environment<select
-              v-model="env"
-              required
-              @change="
-                stack = '';
-                stacks = [];
-                run(async () => {
-                  stacks = (await listStacks(String(env))).map((s) => s.name);
-                });
-              "
-            >
+            >Environment<select v-model="env" required @change="loadStacks">
               <option disabled :value="0">Choose environment</option>
               <option v-for="e in envs" :key="e.id" :value="e.id">{{ e.name }}</option>
             </select></label

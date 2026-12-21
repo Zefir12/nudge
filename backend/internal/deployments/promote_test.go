@@ -2,8 +2,10 @@ package deployments
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPromoteImages(t *testing.T) {
@@ -47,5 +49,27 @@ func TestOfflineSupersession(t *testing.T) {
 	r, err := dt.s.Release(t.Context(), d.ID, old, nil)
 	if err != nil || r.Status != StatusFailed {
 		t.Fatal(r, err)
+	}
+}
+
+func TestReconnectKeepsDeadline(t *testing.T) {
+	t.Parallel()
+	dt := newDepTest(t)
+	deadline := dt.clock.Now().Add(time.Minute)
+	task := Planned{Target: Target{Environment: dt.env, Stack: "web"}, Reconnect: 60}
+	tail := make(chan struct{})
+	dt.s.scheduler.tails = map[stackRef]chan struct{}{{dt.env, "web"}: tail}
+	dt.s.scheduler.slots = make(chan struct{}, 1)
+	probes := 0
+	actor := Request{Online: func(context.Context, Target) bool { probes++; return true }}
+	if !dt.s.awaitHost(1, task, actor, tail, deadline) {
+		t.Fatal("online host unavailable")
+	}
+	dt.clock.Advance(time.Minute)
+	if dt.s.awaitHost(1, task, actor, tail, deadline) || probes != 1 {
+		t.Fatal("expired wait restarted")
+	}
+	if _, err := dt.s.waitForResume(1, deadline); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("pause did not expire", err)
 	}
 }

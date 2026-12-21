@@ -158,7 +158,12 @@ func runDeploy(ctx context.Context, args []string, getenv func(string) string, s
 
 	if *preview {
 		var out []json.RawMessage
-		if json.NewDecoder(resp.Body).Decode(&out) != nil || json.NewEncoder(stdout).Encode(out) != nil {
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			_, _ = fmt.Fprintln(stderr, "nudge deploy: invalid preview response:", err)
+			return 1
+		}
+		if err := json.NewEncoder(stdout).Encode(out); err != nil {
+			_, _ = fmt.Fprintln(stderr, "nudge deploy: write preview:", err)
 			return 1
 		}
 		return 0

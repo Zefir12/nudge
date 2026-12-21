@@ -2,11 +2,10 @@ package deployments
 
 import (
 	"context"
-	"crypto/sha256"
+
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -34,12 +33,18 @@ type Task struct {
 	Plan    Planned `json:"-"`
 }
 
+// ErrReleaseConflict means the requested action no longer applies.
+var ErrReleaseConflict = errors.New("release has no pending tasks or has already been retried")
+
 type scheduler struct {
-	mu     sync.Mutex
-	wg     sync.WaitGroup
-	tails  map[stackRef]chan struct{}
-	slots  chan struct{}
-	active int
+	// admission preserves commit order and excludes Close. Finishing tasks
+	// need only mu, so database writes never block them on admission.
+	admission sync.Mutex
+	mu        sync.Mutex
+	wg        sync.WaitGroup
+	tails     map[stackRef]chan struct{}
+	slots     chan struct{}
+	active    int
 }
 type stackRef struct {
 	env   int64
@@ -49,13 +54,19 @@ type stackRef struct {
 // StartRelease commits all immutable work before handing it to the service.
 // FIFO chains serialize a stack even when two deployments share it.
 func (s *Service) StartRelease(ctx context.Context, d Deployment, actor Request, source string, plan []Planned, deploy DeployFunc) (int64, error) {
+	if err := validatePlan(plan); err != nil {
+		return 0, err
+	}
 	q := &s.scheduler
-	q.mu.Lock()
-	defer q.mu.Unlock()
+	q.admission.Lock()
+	defer q.admission.Unlock()
 	if s.ctx.Err() != nil {
 		return 0, ErrClosed
 	}
-	if q.active >= 16 {
+	q.mu.Lock()
+	active := q.active
+	q.mu.Unlock()
+	if active >= 16 {
 		return 0, ErrTooMany
 	}
 	if len(plan) == 0 || len(plan) > 100 || len(source) > 512 {
@@ -72,32 +83,37 @@ func (s *Service) StartRelease(ctx context.Context, d Deployment, actor Request,
 			return 0, &InputError{Msg: "invalid delivery ID"}
 		}
 		delivery = actor.Delivery
-		raw, err := json.Marshal(plan)
-		if err != nil {
-			return 0, err
-		}
-		fingerprint := fmt.Sprintf("%x", sha256.Sum256(raw))
+		// The store uses BEGIN IMMEDIATE and admission serializes submission.
+		// Compare with the retained snapshots instead of persisting an extra
+		// verifier for deployment variables. Keep checking values as well as keys.
 		var previous int64
-		var hash string
-		err = tx.QueryRowContext(ctx, "SELECT id,fingerprint FROM releases WHERE deployment_id=? AND kind=? AND actor=? AND delivery=?", d.ID, actor.ActorKind, actor.ActorName, delivery).Scan(&previous, &hash)
+		err = tx.QueryRowContext(ctx, "SELECT id FROM releases WHERE deployment_id=? AND kind=? AND actor=? AND delivery=?", d.ID, actor.ActorKind, actor.ActorName, delivery).Scan(&previous)
 		if err == nil {
-			if hash != fingerprint {
-				return 0, &InputError{Msg: "delivery ID reused with different work"}
+			if err := checkDelivery(ctx, tx, previous, plan); err != nil {
+				return 0, err
 			}
 			return previous, nil
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return 0, err
 		}
-		actor.Fingerprint = fingerprint
 	}
-	res, err := tx.ExecContext(ctx, "INSERT INTO releases(deployment_id,actor,kind,source,created,delivery,fingerprint) VALUES(?,?,?,?,?,?,?)", d.ID, actor.ActorName, actor.ActorKind, source, s.now(), delivery, actor.Fingerprint)
+	res, err := tx.ExecContext(ctx, "INSERT INTO releases(deployment_id,actor,kind,source,created,delivery) VALUES(?,?,?,?,?,?)", d.ID, actor.ActorName, actor.ActorKind, source, s.now(), delivery)
 	if err != nil {
 		return 0, err
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
 		return 0, err
+	}
+	if actor.RetryOf != 0 {
+		result, err := tx.ExecContext(ctx, "UPDATE releases SET retried=1 WHERE id=? AND deployment_id=? AND retried=0", actor.RetryOf, d.ID)
+		if err != nil {
+			return 0, err
+		}
+		if err := requireChange(result); err != nil {
+			return 0, err
+		}
 	}
 	for i, p := range plan {
 		raw, err := json.Marshal(p)
@@ -114,6 +130,8 @@ func (s *Service) StartRelease(ctx context.Context, d Deployment, actor Request,
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
 	if q.tails == nil {
 		q.tails = make(map[stackRef]chan struct{})
 		q.slots = make(chan struct{}, 4)
@@ -179,12 +197,26 @@ func (s *Service) runTask(d Deployment, id int64, i int, p Planned, actor Reques
 	if s.ctx.Err() != nil {
 		return
 	}
+	var deadline time.Time
+	if p.Reconnect > 0 {
+		deadline = s.clock.Now().Add(time.Duration(p.Reconnect) * time.Second)
+	}
 	for {
-		if !s.waitForResume(id) {
+		ready, err := s.waitForResume(id, deadline)
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				out.Error = "offline wait expired"
+				return false
+			}
+			s.log.Warn("read release pause state", "release", id, "error", err)
+			out.Error = "could not read release state"
+			return false
+		}
+		if !ready {
 			out.Error = "cancelled before start"
 			return false
 		}
-		if !s.awaitHost(id, p, actor, tail) {
+		if !s.awaitHost(id, p, actor, tail, deadline) {
 			out.Error = "offline wait expired, cancelled or superseded"
 			return false
 		}
@@ -193,6 +225,11 @@ func (s *Service) runTask(d Deployment, id int64, i int, p Planned, actor Reques
 			s.scheduler.mu.Lock()
 			current := s.scheduler.tails[stackRef{p.Target.Environment, p.Target.Stack}] == tail
 			s.scheduler.mu.Unlock()
+			if !s.clock.Now().Before(deadline) {
+				<-s.scheduler.slots
+				out.Error = "offline wait expired"
+				return false
+			}
 			if !current {
 				<-s.scheduler.slots
 				out.Error = "superseded while waiting"
@@ -292,8 +329,65 @@ func (s *Service) ReleaseIDs(ctx context.Context, d int64) ([]int64, error) {
 
 // CancelPending prevents queued tasks from claiming execution.
 func (s *Service) CancelPending(ctx context.Context, d, id int64) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE releases SET cancelled=1 WHERE deployment_id=? AND id=?", d, id)
-	return err
+	result, err := s.db.ExecContext(ctx, `UPDATE releases SET cancelled=1 WHERE deployment_id=? AND id=? AND cancelled=0
+ AND EXISTS(SELECT 1 FROM release_tasks WHERE release_id=releases.id AND status='queued')`, d, id)
+	if err != nil {
+		return err
+	}
+	return requireChange(result)
+}
+
+func requireChange(result sql.Result) error {
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrReleaseConflict
+	}
+	return nil
+}
+
+func checkDelivery(ctx context.Context, tx *sql.Tx, id int64, plan []Planned) error {
+	rows, err := tx.QueryContext(ctx, "SELECT snapshot FROM release_tasks WHERE release_id=? ORDER BY position", id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	mismatch := &InputError{Msg: "delivery ID reused with different work"}
+	i := 0
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return err
+		}
+		var stored Planned
+		if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+			return err
+		}
+		if i >= len(plan) {
+			return mismatch
+		}
+		previous, err := json.Marshal(stored)
+		if err != nil {
+			return err
+		}
+		incoming, err := json.Marshal(plan[i])
+		if err != nil {
+			return err
+		}
+		if string(previous) != string(incoming) {
+			return mismatch
+		}
+		i++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if i != len(plan) {
+		return mismatch
+	}
+	return nil
 }
 
 // MatchesState checks the last completed task for this binding.

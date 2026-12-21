@@ -23,7 +23,10 @@ Docker, make, fj. The Forgejo runners (`runs-on: docker`) are shared with go-gua
    `nudge` and `nudge-agent`, each as `develop` and `develop-<sha>` on every push to
    develop, and as `latest` and `main-<sha>` on every push to main).
    Add `DISCORD_WEBHOOK` too: nightly.yaml posts its result there.
-5. **Milestones** (optional): one per PLAN.md phase, so issues can be grouped.
+   ci-image.yaml pushes the CI image `nudge-ci` with the same secrets.
+5. **Runner Go cache.** Allow the `nudge-ci-go` volume in the runner's `valid_volumes`
+   (docs/ci.md, "Runner config"); without it ci falls back to a modules-only cache.
+6. **Milestones** (optional): one per PLAN.md phase, so issues can be grouped.
 
 ## First run
 Create issues from PLAN.md phase 1 (or ask Claude to draft them as issues, unlabelled,

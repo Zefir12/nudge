@@ -1762,8 +1762,7 @@ Use targets, groups, both, or all alone. Values are scoped per selected target.
 The result lists names, connectivity, variable keys and whether submitted values
 would change the stored file. This does not verify running images. Creating a
 deployment token accepts the same selection and freezes the current target IDs.
-Omitting selection at creation grants only default. Legacy deploys routes require
-default. Preview requires deploy permission and checks every selected binding.
+Omitting selection at creation grants only default. All legacy deploys routes, including history, require default because those runs only cover the original stack. Token creation and listing return the currently bound target names in `targets`. Detached grants disappear from the list and confer no access. Preview requires deploy permission and checks every selected binding.
 
 ### Releases
 Under `/api/v1/deployments/{name}/releases`, POST the preview body with optional
@@ -1772,7 +1771,11 @@ GET lists recent IDs. GET `/{release}` shows ordered task status, images and saf
 messages. DELETE `/{release}` cancels pending work. POST `/{release}/retry` starts
 a new release for failed tasks after rechecking bindings and variables. A restart
 fails unfinished tasks. Four stack operations may run concurrently across up to
-16 active releases. Conflicting ordinary stack operations can report busy.
+16 active releases. Listing IDs is a user-only operation. A deploy token cannot list release IDs.
+DELETE returns 409 when nothing remains queued. Each failed release can be retried
+once. If that retry fails, retry the new release. Like ordinary deployment runs,
+release snapshots retain submitted variable values in SQLite in plain text.
+Keep credentials in stack secrets and pass only nonsecret deployment values. Conflicting ordinary stack operations can report busy.
 
 ### Selective CI deployments
 A deployment bearer token with deploy scope can POST the preview body to
@@ -1780,7 +1783,7 @@ A deployment bearer token with deploy scope can POST the preview body to
 stream for 202. Reading a release by ID requires runs:read and all its targets.
 The token-only POST sibling `/webhook` additionally requires X-Nudge-Timestamp
 (Unix seconds within five minutes) and Idempotency-Key (unique per delivery).
-Use HTTPS. The same key and resolved plan return the original release while
+Use HTTPS. The bearer token authenticates the request. The unsigned timestamp only checks the caller's stated time. Duplicate protection depends on the delivery key. The same key and resolved plan return the original release while
 retained. A changed plan under that key is rejected. Use a fresh key for a new build.
 
 ### Scheduling release tasks
@@ -1810,7 +1813,12 @@ inside promotion. Only the mapped images change. Database migrations and
 persistent data are never rolled back. Destination checks and allowlists apply.
 
 Set reconnect_seconds to 1–86400 for a bounded reconnect wait. A newer release
-for the same stack supersedes waiting work. Restart fails outstanding work.
+for the same stack supersedes pending reconnect work even when its first probe
+finds an online host. Omit reconnect_seconds for ordinary FIFO behavior. The
+deadline starts after dependencies and earlier stack operations finish and
+includes pauses and slot waits. Restart fails outstanding work.
 Set skip_unchanged=true for pinned image substitutions on local files. Skipping
 requires the previous successful snapshot to match Compose, environment, checks
-and running container identities. Git stacks always execute. Omit to force execution.
+and running container identities. Git stacks always execute. Mutable tags elsewhere in the Compose file
+may change upstream without a local state change. Omit skip_unchanged to force
+execution when those images should be refreshed.

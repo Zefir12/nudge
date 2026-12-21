@@ -96,7 +96,8 @@ func TestReopenIsNoop(t *testing.T) {
 }
 
 func TestConcurrentOpen(t *testing.T) {
-	t.Parallel()
+	// Keep the eight competing writers together, apart from other migration
+	// tests. Under -race, concurrent fresh schemas can exhaust busy_timeout.
 	dir := t.TempDir()
 	const n = 8
 	var wg sync.WaitGroup

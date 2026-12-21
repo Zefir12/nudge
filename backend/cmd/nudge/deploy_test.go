@@ -108,3 +108,14 @@ func TestSelectiveDeploy(t *testing.T) {
 		t.Fatal(code, stderr.String())
 	}
 }
+
+func TestInvalidPreviewResponse(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "bad JSON") }))
+	defer srv.Close()
+	var stderr bytes.Buffer
+	code := runDeploy(t.Context(), []string{"--deployment", "shop", "--server", srv.URL, "--dry-run"}, func(string) string { return "token" }, io.Discard, &stderr)
+	if code != 1 || !strings.Contains(stderr.String(), "invalid preview response") {
+		t.Fatal(code, stderr.String())
+	}
+}
