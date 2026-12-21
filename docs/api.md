@@ -1773,3 +1773,12 @@ messages. DELETE `/{release}` cancels pending work. POST `/{release}/retry` star
 a new release for failed tasks after rechecking bindings and variables. A restart
 fails unfinished tasks. Four stack operations may run concurrently across up to
 16 active releases. Conflicting ordinary stack operations can report busy.
+
+### Selective CI deployments
+A deployment bearer token with deploy scope can POST the preview body to
+`/api/v1/deployments/{name}/releases?stream=1` for NDJSON progress or omit
+stream for 202. Reading a release by ID requires runs:read and all its targets.
+The token-only POST sibling `/webhook` additionally requires X-Nudge-Timestamp
+(Unix seconds within five minutes) and Idempotency-Key (unique per delivery).
+Use HTTPS. The same key and resolved plan return the original release while
+retained. A changed plan under that key is rejected. Use a fresh key for a new build.

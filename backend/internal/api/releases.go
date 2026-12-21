@@ -2,8 +2,11 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"git.zefirlabs.net/zefir/nudge/backend/internal/deployments"
 )
@@ -84,6 +87,15 @@ func (s *server) serveReleases(w http.ResponseWriter, r *http.Request, c deployC
 			return
 		}
 	}
+	c.req.Delivery = r.Header.Get("Idempotency-Key")
+	if strings.HasSuffix(r.Pattern, "/webhook") {
+		stamp, err := strconv.ParseInt(r.Header.Get("X-Nudge-Timestamp"), 10, 64)
+		now := s.now().Unix()
+		if err != nil || stamp < now-300 || stamp > now+300 || c.req.Delivery == "" {
+			s.writeError(w, http.StatusBadRequest, "webhook requires delivery key and fresh Unix timestamp")
+			return
+		}
+	}
 	id, err := s.deployments.StartRelease(ctx, c.d, c.req, source, plan, func(ctx context.Context, d deployments.Deployment, run deployments.Run, report deployments.Report) deployments.Outcome {
 		return s.deployDeployment(ctx, d, run, c.user, report)
 	})
@@ -91,5 +103,45 @@ func (s *server) serveReleases(w http.ResponseWriter, r *http.Request, c deployC
 		s.deploymentError(w, "start release", err)
 		return
 	}
+	if r.URL.Query().Get("stream") == "1" {
+		s.streamRelease(w, r, c, id)
+		return
+	}
 	s.writeJSON(w, http.StatusAccepted, map[string]int64{"id": id})
+}
+
+func (s *server) streamRelease(w http.ResponseWriter, r *http.Request, c deployCaller, id int64) {
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	enc := json.NewEncoder(w)
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	seen := map[string]string{}
+	for {
+		rel, err := s.deployments.Release(r.Context(), c.d.ID, id, c.allowed)
+		if err != nil {
+			_ = enc.Encode(deployEvent{Error: "release unavailable"})
+			return
+		}
+		for _, task := range rel.Tasks {
+			msg := strings.TrimSpace(string(task.Status) + " " + task.Message)
+			if seen[task.Name] != msg {
+				if err := enc.Encode(deployEvent{Service: task.Name, Message: msg}); err != nil {
+					return
+				}
+				seen[task.Name] = msg
+			}
+		}
+		if rel.Status.Finished() {
+			_ = enc.Encode(deployEvent{Run: id, Status: string(rel.Status)})
+			return
+		}
+		if enc.Encode(deployEvent{}) != nil || http.NewResponseController(w).Flush() != nil {
+			return
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-tick.C:
+		}
+	}
 }

@@ -579,6 +579,9 @@ func (s *server) restoreEnv(env environments.Environment, d deployments.Deployme
 // deployTokenRoutes are the routes a deploy token may call; everything else refuses it.
 func (s *server) deployTokenRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v1/deployments/{name}/releases", s.tokenRoute(deployments.ScopeDeploy, s.serveReleases))
+	mux.HandleFunc("POST /api/v1/deployments/{name}/webhook", s.tokenRoute(deployments.ScopeDeploy, s.serveReleases))
+	mux.HandleFunc("GET /api/v1/deployments/{name}/releases/{release}", s.tokenRoute(deployments.ScopeRunsRead, s.serveReleases))
 	mux.HandleFunc("POST /api/v1/deployments/{name}/preview", s.tokenRoute(deployments.ScopeDeploy, s.servePreview))
 	mux.HandleFunc("POST /api/v1/deployments/{name}/deploys", s.tokenRoute(deployments.ScopeDeploy, s.serveDeploy))
 	mux.HandleFunc("GET /api/v1/deployments/{name}/deploys", s.tokenRoute(deployments.ScopeRunsRead, s.serveRuns))

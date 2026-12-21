@@ -2,9 +2,11 @@ package deployments
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -63,7 +65,32 @@ func (s *Service) StartRelease(ctx context.Context, d Deployment, actor Request,
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, "INSERT INTO releases(deployment_id,actor,kind,source,created) VALUES(?,?,?,?,?)", d.ID, actor.ActorName, actor.ActorKind, source, s.now())
+	var delivery any
+	if actor.Delivery != "" {
+		if len(actor.Delivery) > 128 {
+			return 0, &InputError{Msg: "invalid delivery ID"}
+		}
+		delivery = actor.Delivery
+		raw, err := json.Marshal(plan)
+		if err != nil {
+			return 0, err
+		}
+		fingerprint := fmt.Sprintf("%x", sha256.Sum256(raw))
+		var previous int64
+		var hash string
+		err = tx.QueryRowContext(ctx, "SELECT id,fingerprint FROM releases WHERE deployment_id=? AND kind=? AND actor=? AND delivery=?", d.ID, actor.ActorKind, actor.ActorName, delivery).Scan(&previous, &hash)
+		if err == nil {
+			if hash != fingerprint {
+				return 0, &InputError{Msg: "delivery ID reused with different work"}
+			}
+			return previous, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+		actor.Fingerprint = fingerprint
+	}
+	res, err := tx.ExecContext(ctx, "INSERT INTO releases(deployment_id,actor,kind,source,created,delivery,fingerprint) VALUES(?,?,?,?,?,?,?)", d.ID, actor.ActorName, actor.ActorKind, source, s.now(), delivery, actor.Fingerprint)
 	if err != nil {
 		return 0, err
 	}

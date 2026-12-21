@@ -252,3 +252,30 @@ func TestScopedPreview(t *testing.T) {
 		t.Fatal(rec.Code, rec.Body)
 	}
 }
+
+func TestReleaseDelivery(t *testing.T) {
+	t.Parallel()
+	st := newDeploymentTest(t)
+	tok := deployToken(t, st, "hook", "deploy")
+	headers := bearer(tok)
+	headers["Idempotency-Key"] = "build-7"
+	post := func(path, body string) (int, string) {
+		rec := do(t, st.h, request{method: "POST", path: "/api/v1/deployments/shop/" + path, headers: headers, body: body})
+		return rec.Code, rec.Body.String()
+	}
+	body := `{"targets":["default"]}`
+	if code, _ := post("webhook", body); code != 400 {
+		t.Fatal(code)
+	}
+	code, first := post("releases?stream=1", body)
+	if code != 200 || !strings.Contains(first, `"status":"succeeded"`) {
+		t.Fatal(code, first)
+	}
+	code, second := post("releases", body)
+	if code != 202 || !strings.Contains(second, `"id":1`) {
+		t.Fatal(code, second)
+	}
+	if code, _ := post("releases", `{"targets":["default"],"variables":{"default":{"API_IMAGE":"v3"}}}`); code != 400 {
+		t.Fatal(code)
+	}
+}

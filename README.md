@@ -131,3 +131,15 @@ make web-dev     # Vite+ dev server on :5173, proxying /api to :8080 (host Node 
 
 Layout: `backend/` (Go 1.27 module: `cmd/nudge`, `cmd/nudge-agent`, `internal/...`), `frontend/` (Vue 3,
 TypeScript, Vite+), `deploy/`, `docs/`. Architecture: [docs/architecture.md](docs/architecture.md).
+
+### Deploy selected stacks from CI
+Set NUDGE_SERVER_URL and NUDGE_DEPLOY_TOKEN. Grant the token its targets when
+creating it. Keep the existing --deployment and use comma-separated --target,
+--group or exclusive --all. Supply image references per target.
+
+```sh
+nudge deploy --deployment shop --group workers --var worker.IMAGE=registry/worker:v2 --dry-run
+nudge deploy --deployment shop --target worker --var worker.IMAGE=registry/worker:v2 --delivery build-42
+```
+
+See [the API](docs/api.md#selective-ci-deployments) for the webhook and streaming contract.

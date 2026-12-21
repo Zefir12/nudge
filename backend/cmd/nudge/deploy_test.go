@@ -88,3 +88,23 @@ func TestRunDeploy(t *testing.T) {
 		})
 	}
 }
+
+func TestSelectiveDeploy(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Groups    []string
+			Variables map[string]map[string]string
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Groups) != 1 || body.Groups[0] != "workers" || body.Variables["worker"]["IMAGE"] != "v2" || r.URL.Path != "/api/v1/deployments/shop/releases" || r.Header.Get("Idempotency-Key") != "job-1" {
+			t.Error("wrong selective request")
+		}
+		_, _ = io.WriteString(w, `{"run":3,"status":"succeeded"}`)
+	}))
+	defer srv.Close()
+	var out, stderr bytes.Buffer
+	code := runDeploy(t.Context(), []string{"--deployment", "shop", "--server", srv.URL, "--group", "workers", "--var", "worker.IMAGE=v2", "--delivery", "job-1"}, func(string) string { return "token" }, &out, &stderr)
+	if code != 0 {
+		t.Fatal(code, stderr.String())
+	}
+}

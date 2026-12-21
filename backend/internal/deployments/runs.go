@@ -114,9 +114,11 @@ type Run struct {
 
 // Request is a deploy someone asked for.
 type Request struct {
-	ActorKind string
-	ActorName string
-	Variables map[string]string
+	Delivery    string
+	Fingerprint string
+	ActorKind   string
+	ActorName   string
+	Variables   map[string]string
 }
 
 // Outcome is what a deploy did.
