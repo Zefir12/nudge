@@ -163,3 +163,4 @@ lets patterns in `publicRoutes` through without either credential, refuses token
 - `frontend/package-lock.json`, `backend/go.sum`: written by npm / `make tidy`.
 - `frontend/dist/` and `backend/internal/web/dist/` (except `.gitkeep`): `make web-build` output.
 - `docs/brand/*.svg`, `docs/img/`: assets.
+ReleaseCard.vue in the deployment view manages target bindings, previews and release history through api/client.ts.

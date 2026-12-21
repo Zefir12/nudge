@@ -209,6 +209,7 @@ var userRoutes = map[string]bool{
 	// Deployments they are a member of; creating one is for admins.
 	"GET /api/v1/deployments":                                  true,
 	"GET /api/v1/deployments/{name}":                           true,
+	"GET /api/v1/deployments/{name}/targets":                   true,
 	"PATCH /api/v1/deployments/{name}":                         true,
 	"DELETE /api/v1/deployments/{name}":                        true,
 	"GET /api/v1/deployments/{name}/members":                   true,

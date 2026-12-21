@@ -443,6 +443,12 @@ const audit = Array.from({ length: 40 }, (_, i) => ({
   status: i % 9 === 4 ? 500 : i % 11 === 3 ? 403 : 200,
 }));
 
+let targetConfig: unknown = {
+  revision: 0,
+  default: { name: 'default', environment: 2, stack: 'web', variables: ['WEB_TAG'] },
+  targets: [{ name: 'agent', environment: 2, stack: 'worker', variables: ['IMAGE'] }],
+  groups: { workers: ['agent'] },
+};
 const deployments = [
   {
     name: 'szaszki',
@@ -728,6 +734,39 @@ const routes: Route[] = [
       },
     ],
   ],
+  ['GET', /^\/deployments\/([^/]+)\/targets$/, () => targetConfig],
+  [
+    'PUT',
+    /^\/deployments\/([^/]+)\/targets$/,
+    (_, body) => {
+      targetConfig = body;
+      return body;
+    },
+  ],
+  ['GET', /^\/deployments\/([^/]+)\/releases$/, () => [1]],
+  [
+    'GET',
+    /^\/deployments\/([^/]+)\/releases\/1$/,
+    () => ({
+      id: 1,
+      status: 'succeeded',
+      actor: 'CI',
+      created: new Date().toISOString(),
+      tasks: [{ name: 'agent', status: 'succeeded' }],
+    }),
+  ],
+  [
+    'POST',
+    /^\/deployments\/([^/]+)\/preview$/,
+    (_, body) =>
+      Object.keys((body as { variables: Record<string, unknown> }).variables).map((name) => ({
+        name,
+        online: true,
+        variables: [],
+        variables_unchanged: true,
+      })),
+  ],
+  ['POST', /^\/deployments\/([^/]+)\/releases$/, () => ({ id: 1 })],
   ['GET', /^\/deployments$/, () => deployments.map(withIcons)],
   ['GET', /^\/deployments\/([^/]+)\/rollout$/, () => mockRollout],
   [

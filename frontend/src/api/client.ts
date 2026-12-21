@@ -1933,7 +1933,7 @@ export const removeDeploymentMember = (name: string, userID: number) =>
 export const listDeployTokens = (name: string) => apiFetch<DeployToken[]>(depPath(name, '/tokens'));
 export const createDeployToken = (
   name: string,
-  token: { name: string; scopes: DeployScope[]; expires_at?: string },
+  token: { name: string; scopes: DeployScope[]; expires_at?: string; targets?: string[] },
 ) => apiFetch<CreatedDeployToken>(depPath(name, '/tokens'), post(token));
 export const deleteDeployToken = (name: string, id: number) =>
   apiFetch<void>(depPath(name, `/tokens/${id}`), { method: 'DELETE' });
@@ -2023,3 +2023,49 @@ export const setDrainDeadline = (name: string, candidate: string, seconds: numbe
     method: 'PATCH',
     body: JSON.stringify({ candidate, seconds }),
   });
+
+export interface DeploymentTarget {
+  name: string;
+  environment: number;
+  stack: string;
+  variables: string[];
+  health?: DeploymentHealth;
+}
+export interface TargetConfig {
+  revision: number;
+  default: DeploymentTarget;
+  targets: DeploymentTarget[];
+  groups: Record<string, string[]>;
+}
+export interface ReleasePlan {
+  targets: string[];
+  groups: string[];
+  variables: Record<string, Record<string, string>>;
+}
+export interface TargetPreview {
+  name: string;
+  online: boolean;
+  variables: string[];
+  variables_unchanged: boolean;
+}
+export interface Release {
+  id: number;
+  actor: string;
+  created: string;
+  source: string;
+  status: string;
+  tasks: { name: string; status: string; message: string; before: string; after: string }[];
+}
+export const getTargets = (name: string) => apiFetch<TargetConfig>(depPath(name, '/targets'));
+export const saveTargets = (name: string, c: TargetConfig) =>
+  apiFetch<TargetConfig>(depPath(name, '/targets'), { method: 'PUT', body: JSON.stringify(c) });
+export const previewRelease = (name: string, p: ReleasePlan) =>
+  apiFetch<TargetPreview[]>(depPath(name, '/preview'), post(p));
+export const startRelease = (name: string, p: ReleasePlan) =>
+  apiFetch<{ id: number }>(depPath(name, '/releases'), post(p));
+export const listReleases = (name: string) => apiFetch<number[]>(depPath(name, '/releases'));
+export const getRelease = (name: string, id: number) => apiFetch<Release>(depPath(name, '/releases/' + id));
+export const retryRelease = (name: string, id: number) =>
+  apiFetch<{ id: number }>(depPath(name, '/releases/' + id + '/retry'), post({}));
+export const cancelRelease = (name: string, id: number) =>
+  apiFetch<void>(depPath(name, '/releases/' + id), { method: 'DELETE' });

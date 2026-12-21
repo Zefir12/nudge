@@ -32,6 +32,7 @@ import DeploymentHealthForm from '../components/DeploymentHealthForm.vue';
 import DeploySnippets from '../components/DeploySnippets.vue';
 import FoldCard from '../components/FoldCard.vue';
 import IconPicker from '../components/IconPicker.vue';
+import ReleaseCard from '../components/ReleaseCard.vue';
 import RolloutCard from '../components/RolloutCard.vue';
 import { currentUser } from '../session';
 import { formatDate, shortId } from '../format';
@@ -144,6 +145,7 @@ function onDelete() {
 
 // Tokens.
 const tokenName = ref('');
+const tokenTargets = ref('');
 const tokenScopes = ref<DeployScope[]>(['deploy', 'runs:read']);
 const created = ref<CreatedDeployToken | null>(null);
 const onCreateToken = () =>
@@ -151,8 +153,10 @@ const onCreateToken = () =>
     created.value = await createDeployToken(name.value, {
       name: tokenName.value.trim(),
       scopes: tokenScopes.value,
+      ...(tokenTargets.value.trim() ? { targets: tokenTargets.value.trim().split(/[,\s]+/) } : {}),
     });
     tokenName.value = '';
+    tokenTargets.value = '';
   });
 function onRevokeToken(t: DeployToken) {
   if (!window.confirm(`Revoke the token "${t.name}"? CI jobs using it stop working.`)) return;
@@ -223,6 +227,13 @@ function imagesLabel(images: string) {
       · your role: {{ deployment.role || 'admin' }}
     </p>
 
+    <ReleaseCard
+      v-if="deployment.name === name"
+      :key="name"
+      :name="name"
+      :admin="!!currentUser?.admin"
+      :deploy="can('deploy')"
+    />
     <RolloutCard
       v-if="currentUser?.admin && deployment.name === name"
       :key="name"
@@ -294,7 +305,7 @@ function imagesLabel(images: string) {
     <FoldCard v-if="can('manage_tokens')" fold-id="deployment.deploy-tokens" :force-open="!!created">
       <template #title>Deploy tokens</template>
       <p class="muted">
-        A deploy token works only on this deployment's deploys and runs, nowhere else in the API.
+        Separate target names with commas. Leaving this blank grants only the original stack.
       </p>
       <div v-if="created" class="created" aria-live="polite">
         <p>Token "{{ created.name }}" created. Copy it now: it is shown only once.</p>
@@ -303,6 +314,7 @@ function imagesLabel(images: string) {
         <button type="button" @click="created = null">Done</button>
       </div>
       <form class="row" @submit.prevent="onCreateToken">
+        <label>Target names<input v-model="tokenTargets" placeholder="default" /></label>
         <label>
           Name
           <input

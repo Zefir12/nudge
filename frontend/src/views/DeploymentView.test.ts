@@ -155,8 +155,11 @@ describe('DeploymentView', () => {
     await flushPromises();
     expect(posts(fetch, '/deployments/shop/tokens')).toHaveLength(1);
     expect(wrapper.find('.secret').text()).toBe('nudge_dt_ABCDsecret');
-    // The toggles: deploy, runs, tokens. A secret shown once can't be folded away.
-    const tokensToggle = wrapper.findAll('.fold-toggle')[2]!;
+    // Find the token card independently of the order of the other cards.
+    const tokensToggle = wrapper
+      .findAll('.card')
+      .find((card) => card.find('.secret').exists())!
+      .get('.fold-toggle');
     expect(tokensToggle.attributes('disabled')).toBeDefined();
     expect(wrapper.find('.snippet').text()).toContain('/api/v1/deployments/shop/deploys?stream=1');
     expect(wrapper.find('.snippet').text()).toContain('"API_IMAGE":"<api_image>"');
