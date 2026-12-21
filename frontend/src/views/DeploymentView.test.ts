@@ -290,9 +290,15 @@ describe('DeploymentView', () => {
     });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { wrapper, router } = await mountView();
+    const navigation = new Promise<void>((resolve) => {
+      const stop = router.afterEach(() => {
+        stop();
+        resolve();
+      });
+    });
     await button(wrapper, 'Delete deployment')?.trigger('click');
     await flushPromises();
-    // The list view's chunk loads first.
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('deployments'));
+    await navigation;
+    expect(router.currentRoute.value.name).toBe('deployments');
   });
 });
