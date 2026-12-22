@@ -1,0 +1,2 @@
+ALTER TABLE release_tasks ADD COLUMN binding TEXT NOT NULL DEFAULT '';
+ALTER TABLE release_tasks ADD COLUMN state_hash TEXT NOT NULL DEFAULT '';

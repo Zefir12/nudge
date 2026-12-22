@@ -6,6 +6,11 @@ import (
 
 // ReleaseRequest selects targets and supplies per-target substitutions.
 type ReleaseRequest struct {
+	Revision  *int64     `json:"revision"`
+	Promotion *Promotion `json:"promotion"`
+	Reconnect int        `json:"reconnect_seconds"`
+	Skip      bool       `json:"skip_unchanged"`
+
 	Schedule
 	Selection
 	Variables map[string]map[string]string `json:"variables"`
@@ -13,6 +18,8 @@ type ReleaseRequest struct {
 
 // Planned binds validated values to a target snapshot.
 type Planned struct {
+	Reconnect int
+	Skip      bool
 	After     []string
 	Candidate string
 	Target    Target
@@ -40,6 +47,12 @@ func (c Configuration) Select(sel Selection, grant []string) ([]Target, error) {
 
 // Plan validates every variable before returning any work.
 func (c Configuration) Plan(req ReleaseRequest, grant []string) ([]Planned, error) {
+	if req.Revision != nil && *req.Revision != c.Revision {
+		return nil, &InputError{Msg: "target configuration changed, refresh before deploying"}
+	}
+	if req.Reconnect < 0 || req.Reconnect > 86400 {
+		return nil, &InputError{Msg: "reconnect_seconds must be between 0 and 86400"}
+	}
 	targets, err := c.Select(req.Selection, grant)
 	if err != nil {
 		return nil, err
@@ -48,13 +61,16 @@ func (c Configuration) Plan(req ReleaseRequest, grant []string) ([]Planned, erro
 	found := 0
 	for _, t := range targets {
 		values, ok := req.Variables[t.Name]
+		if req.Promotion != nil && !ok {
+			return nil, &InputError{Msg: "missing image mapping for selected target"}
+		}
 		if ok {
 			found++
 		}
 		if err := validVariables(Deployment{Variables: t.Variables}, values); err != nil {
 			return nil, err
 		}
-		plan = append(plan, Planned{Target: t, Values: values})
+		plan = append(plan, Planned{Target: t, Values: values, Reconnect: req.Reconnect, Skip: req.Skip})
 	}
 	if found != len(req.Variables) {
 		return nil, &InputError{Msg: "variables supplied for unselected target"}

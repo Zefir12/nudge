@@ -174,18 +174,22 @@ func (s *Service) StartRelease(ctx context.Context, d Deployment, actor Request,
 					return
 				}
 			}
-			g.ok = s.runTask(d, id, i, p, actor, deploy)
+			g.ok = s.runTask(d, id, i, p, actor, deploy, done)
 		})
 	}
 	q.wg.Go(func() { tasks.Wait(); q.mu.Lock(); q.active--; q.mu.Unlock() })
 	return id, nil
 }
 
-func (s *Service) runTask(d Deployment, id int64, i int, p Planned, actor Request, deploy DeployFunc) (ok bool) {
+func (s *Service) runTask(d Deployment, id int64, i int, p Planned, actor Request, deploy DeployFunc, tail chan struct{}) (ok bool) {
 	ctx := context.WithoutCancel(s.ctx)
 	out := Outcome{Status: StatusFailed, Error: "release interrupted"}
 	defer func() {
-		if _, err := s.db.ExecContext(ctx, `UPDATE release_tasks SET status=?,message=?,before_image=?,after_image=? WHERE release_id=? AND position=?`, out.Status, out.Error, out.ImageBefore, out.ImageAfter, id, i); err != nil {
+		message := out.Error
+		if out.Skipped {
+			message = "unchanged"
+		}
+		if _, err := s.db.ExecContext(ctx, `UPDATE release_tasks SET status=?,message=?,before_image=?,after_image=?,state_hash=?,binding=? WHERE release_id=? AND position=?`, out.Status, message, out.ImageBefore, out.ImageAfter, out.State, p.Target.ID, id, i); err != nil {
 			ok = false
 			s.log.Error("save task outcome", "release", id, "error", err)
 		}
@@ -193,9 +197,17 @@ func (s *Service) runTask(d Deployment, id int64, i int, p Planned, actor Reques
 	if s.ctx.Err() != nil {
 		return
 	}
+	var deadline time.Time
+	if p.Reconnect > 0 {
+		deadline = s.clock.Now().Add(time.Duration(p.Reconnect) * time.Second)
+	}
 	for {
-		ready, err := s.waitForResume(id)
+		ready, err := s.waitForResume(id, deadline)
 		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				out.Error = "offline wait expired"
+				return false
+			}
 			s.log.Warn("read release pause state", "release", id, "error", err)
 			out.Error = "could not read release state"
 			return false
@@ -204,7 +216,26 @@ func (s *Service) runTask(d Deployment, id int64, i int, p Planned, actor Reques
 			out.Error = "cancelled before start"
 			return false
 		}
+		if !s.awaitHost(id, p, actor, tail, deadline) {
+			out.Error = "offline wait expired, cancelled or superseded"
+			return false
+		}
 		s.scheduler.slots <- struct{}{}
+		if p.Reconnect > 0 {
+			s.scheduler.mu.Lock()
+			current := s.scheduler.tails[stackRef{p.Target.Environment, p.Target.Stack}] == tail
+			s.scheduler.mu.Unlock()
+			if !s.clock.Now().Before(deadline) {
+				<-s.scheduler.slots
+				out.Error = "offline wait expired"
+				return false
+			}
+			if !current {
+				<-s.scheduler.slots
+				out.Error = "superseded while waiting"
+				return false
+			}
+		}
 		res, err := s.db.ExecContext(ctx, `UPDATE release_tasks SET status='running' WHERE release_id=? AND position=? AND EXISTS(SELECT 1 FROM releases WHERE id=? AND cancelled=0 AND paused=0)`, id, i, id)
 		if err != nil {
 			<-s.scheduler.slots
@@ -223,7 +254,7 @@ func (s *Service) runTask(d Deployment, id int64, i int, p Planned, actor Reques
 	defer func() { <-s.scheduler.slots }()
 	t := p.Target
 	d.Environment, d.Stack, d.Health, d.Variables = t.Environment, t.Stack, t.Health, t.Variables
-	run := Run{Candidate: p.Candidate, ID: id, Deployment: d.ID, ActorName: actor.ActorName, ActorKind: actor.ActorKind, Variables: p.Values}
+	run := Run{Skip: p.Skip, Binding: p.Target.ID, Candidate: p.Candidate, ID: id, Deployment: d.ID, ActorName: actor.ActorName, ActorKind: actor.ActorKind, Variables: p.Values}
 	out = deploy(s.ctx, d, run, func(ev Progress) {
 		if ev.Step != "" {
 			if _, err := s.db.ExecContext(ctx, "UPDATE release_tasks SET message=? WHERE release_id=? AND position=?", ev.Step, id, i); err != nil {
@@ -357,4 +388,10 @@ func checkDelivery(ctx context.Context, tx *sql.Tx, id int64, plan []Planned) er
 		return mismatch
 	}
 	return nil
+}
+
+// MatchesState checks the last completed task for this binding.
+func (s *Service) MatchesState(ctx context.Context, d int64, binding, state string) bool {
+	var hash string
+	return state != "" && s.db.QueryRowContext(ctx, `SELECT state_hash FROM release_tasks JOIN releases ON release_id=releases.id WHERE deployment_id=? AND binding=? ORDER BY release_id DESC LIMIT 1`, d, binding).Scan(&hash) == nil && hash == state
 }

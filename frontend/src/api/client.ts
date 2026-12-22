@@ -2039,11 +2039,13 @@ export interface TargetConfig {
   groups: Record<string, string[]>;
 }
 export interface ReleasePlan {
+  revision?: number;
   targets: string[];
   groups: string[];
   variables: Record<string, Record<string, string>>;
 }
 export interface TargetPreview {
+  images?: Record<string, string>;
   name: string;
   online: boolean;
   variables: string[];

@@ -88,6 +88,8 @@ const (
 
 // Run is one deploy request.
 type Run struct {
+	Skip       bool
+	Binding    string
 	Candidate  string
 	ID         int64
 	Deployment int64
@@ -115,6 +117,7 @@ type Run struct {
 
 // Request is a deploy someone asked for.
 type Request struct {
+	Online    func(context.Context, Target) bool
 	Delivery  string
 	RetryOf   int64
 	ActorKind string
@@ -124,6 +127,8 @@ type Request struct {
 
 // Outcome is what a deploy did.
 type Outcome struct {
+	State   string
+	Skipped bool
 	// Status is StatusSucceeded, StatusFailed or StatusRolledBack.
 	Status      Status
 	Previous    map[string]string

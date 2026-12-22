@@ -107,8 +107,11 @@ func (s *Service) PauseRelease(ctx context.Context, d, id int64, paused bool) er
 	return err
 }
 
-func (s *Service) waitForResume(id int64) (bool, error) {
+func (s *Service) waitForResume(id int64, deadline time.Time) (bool, error) {
 	for {
+		if !deadline.IsZero() && !s.clock.Now().Before(deadline) {
+			return false, context.DeadlineExceeded
+		}
 		var paused, cancelled bool
 		if err := s.db.QueryRowContext(s.ctx, "SELECT paused,cancelled FROM releases WHERE id=?", id).Scan(&paused, &cancelled); err != nil || cancelled {
 			return false, err

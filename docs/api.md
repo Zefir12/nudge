@@ -1798,3 +1798,27 @@ for default. Start the rollout through the admin-only rollout endpoint first.
 The default task waits for that exact candidate to complete and be active.
 No variables can be supplied for that task. Use after to gate dependent stacks.
 All switching, deadlines, draining and recovery remain with the rollout engine.
+
+### Promotion, rollback and offline workers
+Use the destination deployment's preview or releases endpoint. A signed-in
+user needs edit permission on the source and deploy permission on the destination.
+Map only IMAGE or *_IMAGE values pinned by SHA-256 from successful tasks.
+
+```json
+{"targets":["default"],"promotion":{"deployment":"staging","release":42,"images":[{"from":"default","variable":"IMAGE","to":"default","set":"APP_IMAGE"}]}}
+```
+
+For a rollback, name the same deployment and include acknowledge_rollback=true
+inside promotion. Only the mapped images change. Database migrations and
+persistent data are never rolled back. Destination checks and allowlists apply.
+
+Set reconnect_seconds to 1–86400 for a bounded reconnect wait. A newer release
+for the same stack supersedes pending reconnect work even when its first probe
+finds an online host. Omit reconnect_seconds for ordinary FIFO behavior. The
+deadline starts after dependencies and earlier stack operations finish and
+includes pauses and slot waits. Restart fails outstanding work.
+Set skip_unchanged=true for pinned image substitutions on local files. Skipping
+requires the previous successful snapshot to match Compose, environment, checks
+and running container identities. Git stacks always execute. Mutable tags elsewhere in the Compose file
+may change upstream without a local state change. Omit skip_unchanged to force
+execution when those images should be refreshed.

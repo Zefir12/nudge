@@ -134,6 +134,9 @@ func (s *server) deployDeployment(ctx context.Context, d deployments.Deployment,
 			s.removeOneOffs(ctx, c, d, run, report)
 		}
 		s.finishGitPull(ctx, env, d.Stack, pull, true)
+		if run.Binding != "" {
+			out.State = s.releaseState(ctx, d, run)
+		}
 		report(deployments.Progress{Message: "deployed"})
 		return out
 	}
