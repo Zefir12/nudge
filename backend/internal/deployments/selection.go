@@ -7,9 +7,9 @@ import (
 
 // Selection names targets directly or through groups. All is exclusive.
 type Selection struct {
-	Targets []string
-	Groups  []string
-	All     bool
+	Targets []string `json:"targets"`
+	Groups  []string `json:"groups"`
+	All     bool     `json:"all"`
 }
 
 // Resolve returns unique names in deployment order. Callers must authorize

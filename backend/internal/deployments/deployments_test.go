@@ -724,3 +724,19 @@ func TestEnvValues(t *testing.T) {
 		})
 	}
 }
+
+func TestEmptyTokenGrant(t *testing.T) {
+	t.Parallel()
+	dt := newDepTest(t)
+	d := dt.create(t, "shop")
+	tok, secret, err := dt.s.CreateToken(t.Context(), dt.alice, d.Name, TokenInput{Name: "empty", Scopes: []Scope{ScopeDeploy}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dt.s.db.ExecContext(t.Context(), "UPDATE deployment_tokens SET target_ids='' WHERE id=?", tok.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := dt.s.AuthenticateToken(t.Context(), d.Name, secret, ScopeDeploy); !errors.Is(err, ErrScope) {
+		t.Fatal(err)
+	}
+}

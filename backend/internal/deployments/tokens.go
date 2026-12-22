@@ -52,11 +52,13 @@ var Scopes = []Scope{ScopeDeploy, ScopeRunsRead}
 
 // Token describes a deploy token; its value is shown only once, at creation.
 type Token struct {
-	ID        int64
-	Name      string
-	Prefix    string
-	Scopes    []Scope
-	CreatedBy string
+	TargetIDs   []string
+	TargetNames []string
+	ID          int64
+	Name        string
+	Prefix      string
+	Scopes      []Scope
+	CreatedBy   string
 	// CreatorID is the creator's user ID, CreatorRole their role on the deployment now
 	// ("" if they aren't a member); set by AuthenticateToken.
 	CreatorID   int64
@@ -75,8 +77,9 @@ func (t Token) Has(sc Scope) bool { return slices.Contains(t.Scopes, sc) }
 
 // TokenInput is a new deploy token.
 type TokenInput struct {
-	Name   string
-	Scopes []Scope
+	Selection Selection
+	Name      string
+	Scopes    []Scope
 	// ExpiresAt, if set, must be in the future.
 	ExpiresAt *time.Time
 }
@@ -138,6 +141,24 @@ func (s *Service) CreateToken(ctx context.Context, actor Actor, name string, in 
 	if err := s.validToken(&in); err != nil {
 		return Token{}, "", err
 	}
+	ids := []string{"default"}
+	names := []string{"default"}
+	if in.Selection.All || len(in.Selection.Targets)+len(in.Selection.Groups) > 0 {
+		c, err := s.Targets(ctx, d)
+		if err != nil {
+			return Token{}, "", err
+		}
+		targets, err := c.Select(in.Selection, nil)
+		if err != nil {
+			return Token{}, "", err
+		}
+		ids = nil
+		names = nil
+		for _, t := range targets {
+			ids = append(ids, t.ID)
+			names = append(names, t.Name)
+		}
+	}
 	secret := TokenPrefix + rand.Text()
 	var expires any
 	if in.ExpiresAt != nil {
@@ -145,11 +166,11 @@ func (s *Service) CreateToken(ctx context.Context, actor Actor, name string, in 
 	}
 	// One statement, so concurrent creates can't pass the bound together.
 	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO deployment_tokens (deployment_id, name, prefix, token_hash, scopes, created_by, created_at, expires_at)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?
+		INSERT INTO deployment_tokens (deployment_id, name, prefix, token_hash, scopes, created_by, created_at, expires_at, target_ids)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
 		WHERE (SELECT COUNT(*) FROM deployment_tokens WHERE deployment_id = ?) < ?
 		ON CONFLICT (deployment_id, name) DO NOTHING`,
-		d.ID, in.Name, secret[:tokenShownLen], tokenHash(secret), joinScopes(in.Scopes), actor.UserID, s.now(), expires, d.ID, maxTokens)
+		d.ID, in.Name, secret[:tokenShownLen], tokenHash(secret), joinScopes(in.Scopes), actor.UserID, s.now(), expires, strings.Join(ids, " "), d.ID, maxTokens)
 	if err != nil {
 		return Token{}, "", fmt.Errorf("create deploy token: %w", err)
 	}
@@ -171,20 +192,22 @@ func (s *Service) CreateToken(ctx context.Context, actor Actor, name string, in 
 		return Token{}, "", fmt.Errorf("create deploy token: %w", err)
 	}
 	t, err := s.token(ctx, d.ID, id)
+	t.TargetNames = names
 	return t, secret, err
 }
 
 // tokenColumns are what scanToken reads (column names, not a credential).
-const tokenColumns = `t.id, t.name, t.prefix, t.scopes, u.username, t.created_at, t.expires_at, t.last_used_at` // #nosec G101
+const tokenColumns = `t.id, t.name, t.prefix, t.scopes, u.username, t.created_at, t.expires_at, t.last_used_at, t.target_ids` // #nosec G101
 
 func scanToken(row scanner, extra ...any) (Token, error) {
 	var t Token
-	var scopes string
+	var scopes, ids string
 	var created int64
 	var expires, used sql.NullInt64
-	if err := row.Scan(append([]any{&t.ID, &t.Name, &t.Prefix, &scopes, &t.CreatedBy, &created, &expires, &used}, extra...)...); err != nil {
+	if err := row.Scan(append([]any{&t.ID, &t.Name, &t.Prefix, &scopes, &t.CreatedBy, &created, &expires, &used, &ids}, extra...)...); err != nil {
 		return Token{}, err
 	}
+	t.TargetIDs = strings.Fields(ids)
 	t.Scopes = splitScopes(scopes)
 	t.CreatedAt = time.UnixMilli(created).UTC()
 	if expires.Valid {
@@ -216,6 +239,14 @@ func (s *Service) Tokens(ctx context.Context, actor Actor, name string) ([]Token
 	if err != nil {
 		return nil, err
 	}
+	cfg, err := s.Targets(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]string{"default": "default"}
+	for _, target := range cfg.Targets {
+		names[target.ID] = target.Name
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT `+tokenColumns+` FROM deployment_tokens t
 		JOIN users u ON u.id = t.created_by WHERE t.deployment_id = ? ORDER BY t.name`, d.ID)
 	if err != nil {
@@ -227,6 +258,12 @@ func (s *Service) Tokens(ctx context.Context, actor Actor, name string) ([]Token
 		t, err := scanToken(rows)
 		if err != nil {
 			return nil, fmt.Errorf("list deploy tokens: %w", err)
+		}
+		t.TargetNames = []string{}
+		for _, id := range t.TargetIDs {
+			if name, ok := names[id]; ok {
+				t.TargetNames = append(t.TargetNames, name)
+			}
 		}
 		out = append(out, t)
 	}
@@ -279,7 +316,7 @@ func (s *Service) AuthenticateToken(ctx context.Context, name, secret string, sc
 	if t.ExpiresAt != nil && !now.Before(*t.ExpiresAt) {
 		return Deployment{}, Token{}, ErrInvalidToken
 	}
-	if !t.Has(sc) {
+	if len(t.TargetIDs) == 0 || !t.Has(sc) {
 		return Deployment{}, Token{}, ErrScope
 	}
 	if t.LastUsedAt == nil || now.Sub(*t.LastUsedAt) >= touchInterval {

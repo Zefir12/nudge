@@ -1754,3 +1754,12 @@ Docker errors (every environment route):
 - `502` the daemon answered with an error. Its message is logged, never returned, since
   it can contain secrets.
 - `504` the host did not answer within 10 s.
+
+### Release preview
+POST `/api/v1/deployments/{name}/preview` with
+`{"groups":["workers"],"variables":{"worker":{"IMAGE":"registry/worker@sha256:..."}}}`.
+Use targets, groups, both, or all alone. Values are scoped per selected target.
+The result lists names, connectivity, variable keys and whether submitted values
+would change the stored file. This does not verify running images. Creating a
+deployment token accepts the same selection and freezes the current target IDs.
+Omitting selection at creation grants only default. All legacy deploys routes, including history, require default because those runs only cover the original stack. Token creation and listing return the currently bound target names in `targets`. Detached grants disappear from the list and confer no access. Preview requires deploy permission and checks every selected binding.

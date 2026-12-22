@@ -214,3 +214,48 @@ func TestDeployWithToken(t *testing.T) {
 		t.Errorf("user deploy = %d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestScopedPreview(t *testing.T) {
+	t.Parallel()
+	st := newDeploymentTest(t)
+	tok := deployToken(t, st, "legacy", "deploy")
+	if code, out := st.do(t, "POST", "local", "", `{"name":"agent","compose":"services:\n  app:\n    image: agent\n"}`); code != http.StatusCreated {
+		t.Fatal(code, out)
+	}
+	rec := do(t, st.h, request{method: "PUT", path: "/api/v1/deployments/shop/targets", cookie: st.cookie,
+		body: fmt.Sprintf(`{"targets":[{"name":"worker","environment":%d,"stack":"agent","variables":["IMAGE"]}],"groups":{"workers":["worker"]}}`, st.ids["local"])})
+	if rec.Code != http.StatusOK {
+		t.Fatal(rec.Code, rec.Body)
+	}
+	rec = do(t, st.h, request{method: "POST", path: "/api/v1/deployments/shop/tokens", cookie: st.cookie,
+		body: `{"name":"workers","scopes":["deploy","runs:read"],"groups":["workers"]}`})
+	var token createDeployTokenResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &token); err != nil || rec.Code != http.StatusCreated {
+		t.Fatal(rec.Code, err)
+	}
+	if len(token.Targets) != 1 || token.Targets[0] != "worker" {
+		t.Fatal(token.Targets)
+	}
+	rec = do(t, st.h, request{method: "GET", path: "/api/v1/deployments/shop/deploys", headers: bearer(token.Token)})
+	if rec.Code != http.StatusForbidden {
+		t.Fatal(rec.Code)
+	}
+	for _, tc := range []struct {
+		key, body string
+		want      int
+	}{
+		{tok, `{"all":true}`, 403},
+		{token.Token, `{"targets":["default"]}`, 403},
+		{token.Token, `{"groups":["workers"],"variables":{"worker":{"BAD":"secret"}}}`, 400},
+		{token.Token, `{"groups":["workers"],"variables":{"worker":{"IMAGE":"secret"}}}`, 200},
+	} {
+		rec := do(t, st.h, request{method: "POST", path: "/api/v1/deployments/shop/preview", headers: bearer(tc.key), body: tc.body})
+		if rec.Code != tc.want || strings.Contains(rec.Body.String(), "secret") {
+			t.Errorf("preview = %d %s, want %d", rec.Code, rec.Body, tc.want)
+		}
+	}
+	rec = do(t, st.h, request{method: "POST", path: "/api/v1/deployments/shop/deploys", headers: bearer(token.Token)})
+	if rec.Code != http.StatusForbidden {
+		t.Fatal(rec.Code, rec.Body)
+	}
+}
