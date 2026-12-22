@@ -428,6 +428,8 @@ var routes = []route{
 	{"GET /api/v1/deployments", (*server).listDeployments},
 	{"POST /api/v1/deployments", (*server).createDeployment},
 	{"GET /api/v1/deployments/{name}", (*server).getDeployment},
+	{"GET /api/v1/deployments/{name}/targets", (*server).deploymentTargets},
+	{"PUT /api/v1/deployments/{name}/targets", (*server).deploymentTargets},
 	{"PATCH /api/v1/deployments/{name}", (*server).changeDeployment},
 	{"DELETE /api/v1/deployments/{name}", (*server).deleteDeployment},
 	{"GET /api/v1/deployments/{name}/members", (*server).listDeploymentMembers},

@@ -5,7 +5,7 @@ import { createMemoryHistory, RouterView } from 'vue-router';
 
 import { createAppRouter } from '../router';
 import { currentUser } from '../session';
-import { admin, stubApi, stubSockets, type FakeWebSocket } from '../test-utils';
+import { admin, nextNavigation, stubApi, stubSockets, type FakeWebSocket } from '../test-utils';
 
 let sockets: FakeWebSocket[];
 
@@ -335,11 +335,12 @@ describe('StackView', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { wrapper, router } = await mountView();
     expect(button(wrapper, 'Down').attributes('disabled')).toBeDefined();
+    const navigation = nextNavigation(router);
     await button(wrapper, 'Delete stack').trigger('click');
     await flushPromises();
     expect(fetch.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true);
-    // The list view's chunk loads first.
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/env/1/stacks'));
+    await navigation;
+    expect(router.currentRoute.value.fullPath).toBe('/env/1/stacks');
   });
 });
 
