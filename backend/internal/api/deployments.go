@@ -148,7 +148,7 @@ func (s *server) deploymentError(w http.ResponseWriter, msg string, err error) {
 		s.writeError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, deployments.ErrUnknownUser):
 		s.writeError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, deployments.ErrTaken), errors.Is(err, deployments.ErrTokenExists),
+	case errors.Is(err, deployments.ErrReleaseConflict), errors.Is(err, deployments.ErrTaken), errors.Is(err, deployments.ErrTokenExists),
 		errors.Is(err, deployments.ErrLastOwner), errors.Is(err, deployments.ErrTooMany):
 		s.writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, deployments.ErrClosed):

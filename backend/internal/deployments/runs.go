@@ -114,6 +114,7 @@ type Run struct {
 
 // Request is a deploy someone asked for.
 type Request struct {
+	RetryOf   int64
 	ActorKind string
 	ActorName string
 	Variables map[string]string
@@ -468,6 +469,9 @@ func (s *Service) Runs(ctx context.Context, d int64) ([]Run, error) {
 // FailStale marks the runs a previous process left queued or running as failed; call
 // it at start, before any deploy.
 func (s *Service) FailStale(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, "UPDATE release_tasks SET status='failed',message='interrupted by restart' WHERE status IN ('running','queued')"); err != nil {
+		return err
+	}
 	if _, err := s.db.ExecContext(ctx, `UPDATE deployment_runs SET status = 'failed', finished_at = ?, error = ?
 		WHERE status IN ('queued', 'running')`, s.clock.Now().UnixMilli(), "nudge restarted during the run"); err != nil {
 		return fmt.Errorf("fail stale deployment runs: %w", err)
@@ -478,6 +482,9 @@ func (s *Service) FailStale(ctx context.Context) error {
 // Close stops the runs: the running deploys see their context end, queued ones fail
 // without starting. It waits for them and refuses new deploys.
 func (s *Service) Close() {
+	s.scheduler.admission.Lock()
 	s.cancel()
+	s.scheduler.admission.Unlock()
+	s.scheduler.wg.Wait()
 	s.runs.Close()
 }
