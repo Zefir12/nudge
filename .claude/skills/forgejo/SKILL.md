@@ -17,7 +17,7 @@ dumping long views.
 - Issue bodies follow `.forgejo/issue_template/task.md` (Goal / Context / Acceptance
   criteria / Out of scope).
 - Never run `fj auth ...` (`fj auth token` prints the secret), `fj pr merge` or
-  `fj pr close`. The hook blocks them. `fj api` is for reading CI status only.
+  `fj pr close`. The hook blocks them. `fj api` is for read-only GETs: CI status, runs, jobs and logs.
 
 ## Sanity check
     fj version                   # must be 0.6.x (Go, gh-style)
@@ -59,9 +59,20 @@ machine (logged in as that machine's bot, config in `~/.config/fj/config.yaml`).
     fj api "repos/{owner}/{repo}/commits/$(git rev-parse HEAD)/status" \
       --jq '.state, (.statuses[] | "\(.status)  \(.context)")'
 Use the commit SHA: branch names with a slash (`feat/12-x`) return 404 here.
-`state` is pending/success/failure. Job logs are not readable with the token: reproduce
-the failure locally with the matching `make test-<x>` / `make lint-<x>`, or ask zefir to
-paste the log.
+`state` is pending/success/failure.
+
+    fj -R zefir/nudge api 'repos/zefir/nudge/actions/runs'                 # .workflow_runs[]: id, workflow_id, status, commit_sha, prettyref (filters/limit are ignored: select with jq)
+    fj -R zefir/nudge api 'repos/zefir/nudge/actions/runs/<run id>/jobs'   # .id, .name, .status
+    fj -R zefir/nudge api 'repos/zefir/nudge/actions/jobs/<job .id>/logs'  # raw log (job .id, not task_id)
+
+### Debugging a red CI run
+1. Find the run for your commit:
+   `fj -R zefir/nudge api 'repos/zefir/nudge/actions/runs' --jq ".workflow_runs[] | select(.commit_sha==\"$(git rev-parse HEAD)\") | \"\(.id) \(.workflow_id) \(.status)\""`
+2. List its jobs: `fj -R zefir/nudge api 'repos/zefir/nudge/actions/runs/<run id>/jobs' --jq '.[] | "\(.id) \(.name) \(.status)"'`
+3. Read the failed job's log, never all of it: `... /actions/jobs/<job .id>/logs | tail -n 80`;
+   if that doesn't show the error, `| grep -n -iE 'error|fail|panic' | head -40`.
+4. Reproduce locally with make (`make test`, `make lint`, `make check-rules`, or the
+   `*-changed` variants), fix, push, and check the status again.
 
 ## Full issue loop
 1. `fj issue view N --comments`. If it's unclear, comment your questions,
@@ -78,5 +89,5 @@ paste the log.
 8. Done: `git switch develop` and end the session.
 
 ## When fj can't do it
-Ask zefir (labels, milestones, protections, logs). Don't call the API with raw
+Ask zefir (labels, milestones, protections). Don't call the API with raw
 credentials yourself.

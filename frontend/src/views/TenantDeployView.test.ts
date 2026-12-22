@@ -5,7 +5,7 @@ import { createMemoryHistory } from 'vue-router';
 import type { Allowance, TenantSpec } from '../api/client';
 import { createAppRouter } from '../router';
 import { currentUser } from '../session';
-import { stubApi, user, type Routes } from '../test-utils';
+import { nextNavigation, stubApi, user, type Routes } from '../test-utils';
 import TenantDeployView from './TenantDeployView.vue';
 
 const MiB = 1024 * 1024;
@@ -130,6 +130,7 @@ describe('TenantDeployView', () => {
     await wrapper.find('input[name="mounts.0.new"]').setValue('cache');
     await wrapper.find('input[name="mounts.0.target"]').setValue('/cache');
     await wrapper.find('input[name=networks][value=u2-front]').setValue(true);
+    const navigation = nextNavigation(router);
     await wrapper.find('form').trigger('submit');
     await flushPromises();
     expect(body(fetch, 'POST /api/v1/environments/1/volumes')).toEqual({ name: 'cache' });
@@ -140,7 +141,8 @@ describe('TenantDeployView', () => {
       networks: ['u2-front'],
       start: true,
     });
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/env/1/containers/c1'));
+    await navigation;
+    expect(router.currentRoute.value.fullPath).toBe('/env/1/containers/c1');
   });
 
   it('reuses a volume it created when the deploy is retried', async () => {
@@ -221,9 +223,11 @@ describe('TenantDeployView', () => {
     expect((wrapper.find('textarea[name="healthcheck.command"]').element as HTMLTextAreaElement).value).toBe(
       '/bin/check',
     );
+    const navigation = nextNavigation(router);
     await wrapper.find('form').trigger('submit');
     await flushPromises();
     expect(body(fetch, '/user-containers/c1/recreate')).toEqual({ ...spec, healthcheck: health });
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/env/1/containers/c2'));
+    await navigation;
+    expect(router.currentRoute.value.fullPath).toBe('/env/1/containers/c2');
   });
 });

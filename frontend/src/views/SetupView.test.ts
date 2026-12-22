@@ -4,7 +4,7 @@ import { createMemoryHistory } from 'vue-router';
 
 import { createAppRouter } from '../router';
 import { currentUser } from '../session';
-import { admin, stubApi } from '../test-utils';
+import { admin, nextNavigation, stubApi } from '../test-utils';
 import SetupView from './SetupView.vue';
 
 beforeEach(() => {
@@ -39,6 +39,7 @@ describe('SetupView', () => {
       'GET /health': { body: { status: 'ok', version: 'v1' } },
     });
     const { router, wrapper } = await mountSetup();
+    const navigation = nextNavigation(router);
     await fill(wrapper, 'longenough', 'longenough');
     const post = fetch.mock.calls.find(([url, init]) => url === '/api/v1/setup' && init?.method === 'POST');
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({
@@ -47,7 +48,8 @@ describe('SetupView', () => {
       token: 'setup-token',
     });
     expect(currentUser.value).toEqual(admin);
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('dashboard'));
+    await navigation;
+    expect(router.currentRoute.value.name).toBe('dashboard');
   });
 
   it.each([

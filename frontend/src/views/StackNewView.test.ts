@@ -4,7 +4,7 @@ import { createMemoryHistory } from 'vue-router';
 
 import { createAppRouter } from '../router';
 import { currentUser } from '../session';
-import { admin, stubApi, stubSockets } from '../test-utils';
+import { admin, nextNavigation, stubApi, stubSockets } from '../test-utils';
 import StackNewView from './StackNewView.vue';
 
 beforeEach(() => {
@@ -63,6 +63,7 @@ describe('StackNewView', () => {
     await wrapper.find('input[list$="-refs"]').setValue('develop');
     await wrapper.find('input[list$="-compose"]').setValue('compose.yaml');
     await flushPromises();
+    const navigation = nextNavigation(router);
     await wrapper.find('form').trigger('submit');
     await flushPromises();
     expect(created).toEqual({
@@ -81,7 +82,8 @@ describe('StackNewView', () => {
         poll_seconds: 0,
       },
     });
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/env/1/stacks/web'));
+    await navigation;
+    expect(router.currentRoute.value.fullPath).toBe('/env/1/stacks/web');
   });
 
   it('checks the files, creates the stack and opens it', async () => {
@@ -96,6 +98,7 @@ describe('StackNewView', () => {
     const { wrapper, router } = await mountView();
     await wrapper.find('input').setValue('web');
     await wrapper.findAll('textarea')[1]!.setValue('TAG=1\n');
+    const navigation = nextNavigation(router);
     await wrapper.find('form').trigger('submit');
     await flushPromises();
     expect(created).toEqual({
@@ -103,7 +106,8 @@ describe('StackNewView', () => {
       compose: 'services:\n  app:\n    image: nginx:alpine\n    restart: unless-stopped\n',
       env: 'TAG=1\n',
     });
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/env/1/stacks/web'));
+    await navigation;
+    expect(router.currentRoute.value.fullPath).toBe('/env/1/stacks/web');
   });
 
   it('does not create a stack with YAML errors', async () => {

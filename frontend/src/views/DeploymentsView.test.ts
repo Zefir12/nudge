@@ -5,7 +5,7 @@ import { createMemoryHistory } from 'vue-router';
 import { environments } from '../environments';
 import { createAppRouter } from '../router';
 import { currentUser } from '../session';
-import { admin, stubApi, user } from '../test-utils';
+import { admin, nextNavigation, stubApi, user } from '../test-utils';
 import DeploymentsView from './DeploymentsView.vue';
 
 const local = {
@@ -146,6 +146,7 @@ describe('DeploymentsView', () => {
     await flushPromises();
     await wrapper.find('select[name="stack"]').setValue('web');
     await wrapper.find('input[name="variables"]').setValue('API_IMAGE, WORKER_IMAGE');
+    const navigation = nextNavigation(router);
     await wrapper.find('form').trigger('submit');
     await flushPromises();
     const post = fetch.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
@@ -156,7 +157,8 @@ describe('DeploymentsView', () => {
       description: '',
       variables: ['API_IMAGE', 'WORKER_IMAGE'],
     });
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/deployments/shop'));
+    await navigation;
+    expect(router.currentRoute.value.fullPath).toBe('/deployments/shop');
   });
 
   it('shows a create error', async () => {

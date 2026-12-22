@@ -5,7 +5,7 @@ import { createMemoryHistory } from 'vue-router';
 import type { ContainerDetail } from '../api/client';
 import { createAppRouter } from '../router';
 import { currentUser } from '../session';
-import { admin, user, stubApi, stubSockets } from '../test-utils';
+import { admin, user, nextNavigation, stubApi, stubSockets } from '../test-utils';
 import ContainerView from './ContainerView.vue';
 
 const detail: ContainerDetail = {
@@ -138,6 +138,7 @@ describe('ContainerView', () => {
     await router.push('/env/1/containers/web');
     const wrapper = mount(ContainerView, { global: { plugins: [router] } });
     await flushPromises();
+    const navigation = nextNavigation(router);
     await wrapper
       .findAll('button')
       .find((b) => b.text() === 'Remove')!
@@ -147,8 +148,8 @@ describe('ContainerView', () => {
       `/api/v1/environments/1/containers/${detail.id}`,
       expect.objectContaining({ method: 'DELETE' }),
     );
-    // The list view's chunk loads first.
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/env/1/containers'));
+    await navigation;
+    expect(router.currentRoute.value.fullPath).toBe('/env/1/containers');
   });
 
   it('recreates the container with a pull and opens the new one', async () => {

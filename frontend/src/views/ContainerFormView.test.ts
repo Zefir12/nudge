@@ -5,7 +5,7 @@ import { createMemoryHistory } from 'vue-router';
 import type { ContainerSpec } from '../api/client';
 import { createAppRouter } from '../router';
 import { currentUser } from '../session';
-import { admin, stubApi } from '../test-utils';
+import { admin, nextNavigation, stubApi } from '../test-utils';
 import ContainerFormView from './ContainerFormView.vue';
 
 const spec: ContainerSpec = {
@@ -50,10 +50,12 @@ describe('ContainerFormView', () => {
     expect(wrapper.find('h1').text()).toBe('New container');
     await wrapper.find('input[name=image]').setValue('nginx:1.29');
     await wrapper.find('input[name=name]').setValue('web');
+    const navigation = nextNavigation(router);
     await wrapper.find('form').trigger('submit');
     await flushPromises();
     expect(body(fetch, '/containers')).toEqual({ ...spec, start: true });
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/env/1/containers/c1'));
+    await navigation;
+    expect(router.currentRoute.value.fullPath).toBe('/env/1/containers/c1');
   });
 
   it('shows field errors from the API', async () => {
@@ -83,9 +85,11 @@ describe('ContainerFormView', () => {
     expect(wrapper.find('h1').text()).toBe('Edit web');
     expect((wrapper.find('input[name=image]').element as HTMLInputElement).value).toBe('nginx:1.29');
     await wrapper.find('input[name=image]').setValue('nginx:1.30');
+    const navigation = nextNavigation(router);
     await wrapper.find('form').trigger('submit');
     await flushPromises();
     expect(body(fetch, '/recreate')).toEqual({ pull: false, spec: { ...spec, image: 'nginx:1.30' } });
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/env/1/containers/new1'));
+    await navigation;
+    expect(router.currentRoute.value.fullPath).toBe('/env/1/containers/new1');
   });
 });

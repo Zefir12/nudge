@@ -4,7 +4,7 @@ import { createMemoryHistory } from 'vue-router';
 
 import { createAppRouter } from '../router';
 import { currentUser } from '../session';
-import { admin, stubApi } from '../test-utils';
+import { admin, nextNavigation, stubApi } from '../test-utils';
 import EnvSwitcher from './EnvSwitcher.vue';
 
 const envs = [
@@ -35,9 +35,11 @@ describe('EnvSwitcher', () => {
     await flushPromises();
     const options = wrapper.findAll('option:not([disabled])').map((o) => o.text());
     expect(options).toEqual(['local', 'nas (offline)']);
+    const navigation = nextNavigation(router);
     await wrapper.find('select').setValue('4');
     await flushPromises();
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe(want));
+    await navigation;
+    expect(router.currentRoute.value.fullPath).toBe(want);
     expect(localStorage.getItem('nudge.lastEnvironment')).toBe('4');
   });
 });
