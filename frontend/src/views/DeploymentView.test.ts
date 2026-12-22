@@ -150,13 +150,19 @@ describe('DeploymentView', () => {
     });
     const { wrapper } = await mountView();
     await wrapper.find('input[name="token-name"]').setValue('ci');
+    await wrapper.get('input[name="token-targets"]').setValue('one, two,');
     // The forms: deploy, token, member, settings.
     await wrapper.findAll('form')[1]?.trigger('submit');
     await flushPromises();
-    expect(posts(fetch, '/deployments/shop/tokens')).toHaveLength(1);
+    expect(JSON.parse(String(posts(fetch, '/deployments/shop/tokens')[0]?.[1]?.body))).toMatchObject({
+      targets: ['one', 'two'],
+    });
     expect(wrapper.find('.secret').text()).toBe('nudge_dt_ABCDsecret');
-    // The toggles: deploy, runs, tokens. A secret shown once can't be folded away.
-    const tokensToggle = wrapper.findAll('.fold-toggle')[2]!;
+    // Find the token card independently of the order of the other cards.
+    const tokensToggle = wrapper
+      .findAll('.card')
+      .find((card) => card.find('.secret').exists())!
+      .get('.fold-toggle');
     expect(tokensToggle.attributes('disabled')).toBeDefined();
     expect(wrapper.find('.snippet').text()).toContain('/api/v1/deployments/shop/deploys?stream=1');
     expect(wrapper.find('.snippet').text()).toContain('"API_IMAGE":"<api_image>"');

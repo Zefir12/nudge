@@ -1572,7 +1572,7 @@ skipped. A native webhook can't wait, so it gets `202`; the runs show the outcom
 
 ### Deployments
 
-Admins can GET or PUT `/api/v1/deployments/{name}/targets`. GET returns the original
+Members can GET and admins can PUT `/api/v1/deployments/{name}/targets`. GET returns the original
 stack as read-only `default`, plus `revision`, ordered extra `targets` and `groups`.
 PUT replaces all extras with the current revision, e.g.
 `{"revision":0,"targets":[{"name":"worker","environment":2,"stack":"agent","variables":["IMAGE"]}],"groups":{"workers":["worker"]}}`.
