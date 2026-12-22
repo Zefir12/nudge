@@ -18,6 +18,21 @@ func (s *server) releasePlan(w http.ResponseWriter, r *http.Request, c deployCal
 	if !s.decodeJSON(w, r, &req) {
 		return nil, false
 	}
+	if req.Rollout != "" {
+		if c.allowed != nil || !s.deploymentActor(r).Admin {
+			s.writeError(w, http.StatusForbidden, "rollout gates require an administrator")
+			return nil, false
+		}
+		if s.rollouts == nil {
+			s.writeError(w, http.StatusServiceUnavailable, "rollouts unavailable")
+			return nil, false
+		}
+		job, err := s.rollouts.Load(r.Context(), c.d.ID)
+		if err != nil || job.Status.Candidate != req.Rollout {
+			s.writeError(w, http.StatusConflict, "unknown rollout candidate")
+			return nil, false
+		}
+	}
 	cfg, err := s.deployments.Targets(r.Context(), c.d)
 	if err != nil {
 		s.deploymentError(w, "read targets", err)

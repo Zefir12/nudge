@@ -6,14 +6,17 @@ import (
 
 // ReleaseRequest selects targets and supplies per-target substitutions.
 type ReleaseRequest struct {
+	Schedule
 	Selection
 	Variables map[string]map[string]string `json:"variables"`
 }
 
 // Planned binds validated values to a target snapshot.
 type Planned struct {
-	Target Target
-	Values map[string]string
+	After     []string
+	Candidate string
+	Target    Target
+	Values    map[string]string
 }
 
 // Select snapshots group membership. A nil grant denotes an authorized user,
@@ -51,10 +54,13 @@ func (c Configuration) Plan(req ReleaseRequest, grant []string) ([]Planned, erro
 		if err := validVariables(Deployment{Variables: t.Variables}, values); err != nil {
 			return nil, err
 		}
-		plan = append(plan, Planned{t, values})
+		plan = append(plan, Planned{Target: t, Values: values})
 	}
 	if found != len(req.Variables) {
 		return nil, &InputError{Msg: "variables supplied for unselected target"}
+	}
+	if err := req.order(plan); err != nil {
+		return nil, err
 	}
 	return plan, nil
 }

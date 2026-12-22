@@ -13,6 +13,7 @@ import (
 
 // Release is one request and the ordered results of its selected stacks.
 type Release struct {
+	Paused  bool      `json:"paused"`
 	ID      int64     `json:"id"`
 	Actor   string    `json:"actor"`
 	Kind    string    `json:"kind"`
@@ -53,6 +54,9 @@ type stackRef struct {
 // StartRelease commits all immutable work before handing it to the service.
 // FIFO chains serialize a stack even when two deployments share it.
 func (s *Service) StartRelease(ctx context.Context, d Deployment, actor Request, source string, plan []Planned, deploy DeployFunc) (int64, error) {
+	if err := validatePlan(plan); err != nil {
+		return 0, err
+	}
 	q := &s.scheduler
 	q.admission.Lock()
 	defer q.admission.Unlock()
@@ -133,6 +137,14 @@ func (s *Service) StartRelease(ctx context.Context, d Deployment, actor Request,
 		q.slots = make(chan struct{}, 4)
 	}
 	q.active++
+	type gate struct {
+		done chan struct{}
+		ok   bool
+	}
+	gates := map[string]*gate{}
+	for _, p := range plan {
+		gates[p.Target.Name] = &gate{done: make(chan struct{})}
+	}
 	var tasks sync.WaitGroup
 	for i, p := range plan {
 		key := stackRef{p.Target.Environment, p.Target.Stack}
@@ -150,37 +162,68 @@ func (s *Service) StartRelease(ctx context.Context, d Deployment, actor Request,
 			if prev != nil {
 				<-prev
 			}
-			q.slots <- struct{}{}
-			defer func() { <-q.slots }()
-			s.runTask(d, id, i, p, actor, deploy)
+			g := gates[p.Target.Name]
+			defer close(g.done)
+			for _, dep := range p.After {
+				other := gates[dep]
+				<-other.done
+				if !other.ok {
+					if _, err := s.db.ExecContext(context.WithoutCancel(s.ctx), "UPDATE release_tasks SET status='failed',message='dependency failed' WHERE release_id=? AND position=?", id, i); err != nil {
+						s.log.Error("block dependent task", "error", err)
+					}
+					return
+				}
+			}
+			g.ok = s.runTask(d, id, i, p, actor, deploy)
 		})
 	}
 	q.wg.Go(func() { tasks.Wait(); q.mu.Lock(); q.active--; q.mu.Unlock() })
 	return id, nil
 }
 
-func (s *Service) runTask(d Deployment, id int64, i int, p Planned, actor Request, deploy DeployFunc) {
+func (s *Service) runTask(d Deployment, id int64, i int, p Planned, actor Request, deploy DeployFunc) (ok bool) {
 	ctx := context.WithoutCancel(s.ctx)
 	out := Outcome{Status: StatusFailed, Error: "release interrupted"}
 	defer func() {
 		if _, err := s.db.ExecContext(ctx, `UPDATE release_tasks SET status=?,message=?,before_image=?,after_image=? WHERE release_id=? AND position=?`, out.Status, out.Error, out.ImageBefore, out.ImageAfter, id, i); err != nil {
+			ok = false
 			s.log.Error("save task outcome", "release", id, "error", err)
 		}
 	}()
 	if s.ctx.Err() != nil {
 		return
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE release_tasks SET status='running' WHERE release_id=? AND position=? AND EXISTS(SELECT 1 FROM releases WHERE id=? AND cancelled=0)`, id, i, id)
-	if err != nil {
-		return
+	for {
+		ready, err := s.waitForResume(id)
+		if err != nil {
+			s.log.Warn("read release pause state", "release", id, "error", err)
+			out.Error = "could not read release state"
+			return false
+		}
+		if !ready {
+			out.Error = "cancelled before start"
+			return false
+		}
+		s.scheduler.slots <- struct{}{}
+		res, err := s.db.ExecContext(ctx, `UPDATE release_tasks SET status='running' WHERE release_id=? AND position=? AND EXISTS(SELECT 1 FROM releases WHERE id=? AND cancelled=0 AND paused=0)`, id, i, id)
+		if err != nil {
+			<-s.scheduler.slots
+			return false
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			<-s.scheduler.slots
+			return false
+		}
+		if n == 1 {
+			break
+		}
+		<-s.scheduler.slots
 	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
-		out.Error = "cancelled before start"
-		return
-	}
+	defer func() { <-s.scheduler.slots }()
 	t := p.Target
 	d.Environment, d.Stack, d.Health, d.Variables = t.Environment, t.Stack, t.Health, t.Variables
-	run := Run{ID: id, Deployment: d.ID, ActorName: actor.ActorName, ActorKind: actor.ActorKind, Variables: p.Values}
+	run := Run{Candidate: p.Candidate, ID: id, Deployment: d.ID, ActorName: actor.ActorName, ActorKind: actor.ActorKind, Variables: p.Values}
 	out = deploy(s.ctx, d, run, func(ev Progress) {
 		if ev.Step != "" {
 			if _, err := s.db.ExecContext(ctx, "UPDATE release_tasks SET message=? WHERE release_id=? AND position=?", ev.Step, id, i); err != nil {
@@ -188,13 +231,14 @@ func (s *Service) runTask(d Deployment, id int64, i int, p Planned, actor Reques
 			}
 		}
 	})
+	return out.Status == StatusSucceeded
 }
 
 // Release loads only a release belonging to this deployment and grant.
 func (s *Service) Release(ctx context.Context, d, id int64, grant []string) (Release, error) {
 	var r Release
 	var created int64
-	err := s.db.QueryRowContext(ctx, "SELECT id,actor,kind,source,created FROM releases WHERE deployment_id=? AND id=?", d, id).Scan(&r.ID, &r.Actor, &r.Kind, &r.Source, &created)
+	err := s.db.QueryRowContext(ctx, "SELECT id,actor,kind,source,created,paused FROM releases WHERE deployment_id=? AND id=?", d, id).Scan(&r.ID, &r.Actor, &r.Kind, &r.Source, &created, &r.Paused)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, ErrNotFound
 	}

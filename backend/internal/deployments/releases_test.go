@@ -60,3 +60,72 @@ func TestReleaseIsolation(t *testing.T) {
 		t.Fatal(r, err)
 	}
 }
+
+func TestCanaryFailure(t *testing.T) {
+	t.Parallel()
+	dt := newDepTest(t)
+	d := dt.create(t, "shop")
+	cfg := Configuration{Default: Target{ID: "default", Name: "default", Stack: "web", Environment: dt.env}, Targets: []Target{{Name: "worker", ID: "one", Stack: "worker", Environment: dt.env}}}
+	req := ReleaseRequest{Selection: Selection{All: true}, Schedule: Schedule{Canary: true}}
+	plan, err := cfg.Plan(req, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := dt.s.StartRelease(t.Context(), d, Request{ActorName: "alice", ActorKind: ActorUser}, "", plan, func(_ context.Context, d Deployment, _ Run, _ Report) Outcome {
+		if d.Stack != "web" {
+			t.Error("dependent target ran after failed canary")
+		}
+		return Outcome{Status: StatusFailed}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dt.s.scheduler.wg.Wait()
+	r, err := dt.s.Release(t.Context(), d.ID, id, nil)
+	if err != nil || r.Tasks[1].Message != "dependency failed" {
+		t.Fatal(r, err)
+	}
+	req.After = map[string][]string{"default": {"worker"}}
+	if _, err := cfg.Plan(req, nil); err == nil {
+		t.Fatal("cycle accepted")
+	}
+	req.All = false
+	req.Targets = []string{"default"}
+	if _, err := cfg.Plan(req, nil); err == nil {
+		t.Fatal("dependency implicitly selected")
+	}
+}
+
+func TestCancelPausedRelease(t *testing.T) {
+	t.Parallel()
+	dt := newDepTest(t)
+	d := dt.create(t, "shop")
+	started := make(chan struct{})
+	unblock := make(chan struct{})
+	plan := []Planned{{Target: Target{Name: "default", Stack: "web", Environment: dt.env}}, {Target: Target{Name: "agent", Stack: "worker", Environment: dt.env}, After: []string{"default"}}}
+	id, err := dt.s.StartRelease(t.Context(), d, Request{ActorKind: ActorUser, ActorName: "alice"}, "", plan, func(_ context.Context, d Deployment, _ Run, _ Report) Outcome {
+		if d.Stack != "web" {
+			t.Error("cancelled target started")
+			return Outcome{Status: StatusFailed}
+		}
+		close(started)
+		<-unblock
+		return Outcome{Status: StatusSucceeded}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	if err := dt.s.PauseRelease(t.Context(), d.ID, id, true); err != nil {
+		t.Error(err)
+	}
+	if err := dt.s.CancelPending(t.Context(), d.ID, id); err != nil {
+		t.Error(err)
+	}
+	close(unblock)
+	dt.s.scheduler.wg.Wait()
+	r, err := dt.s.Release(t.Context(), d.ID, id, nil)
+	if err != nil || r.Tasks[0].Status != StatusSucceeded || r.Tasks[1].Status != StatusFailed {
+		t.Fatal(r, err)
+	}
+}
