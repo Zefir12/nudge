@@ -4,7 +4,7 @@ import { createMemoryHistory } from 'vue-router';
 
 import { createAppRouter } from '../router';
 import { currentUser } from '../session';
-import { admin, stubApi } from '../test-utils';
+import { admin, nextNavigation, stubApi } from '../test-utils';
 import RegistryView from './RegistryView.vue';
 
 const forge = {
@@ -86,9 +86,11 @@ describe('RegistryView', () => {
     expect(wrapper.text()).toContain("doesn't list its repositories");
     expect(wrapper.find('[role=alert]').exists()).toBe(false);
     await wrapper.find('input[name=open]').setValue(' library/nginx ');
+    const navigation = nextNavigation(router);
     await wrapper.find('form').trigger('submit');
     await flushPromises();
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('registry-repository'));
+    await navigation;
+    expect(router.currentRoute.value.name).toBe('registry-repository');
     expect(router.currentRoute.value.query).toEqual({ name: 'library/nginx' });
   });
 

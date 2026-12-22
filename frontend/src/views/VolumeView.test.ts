@@ -4,7 +4,7 @@ import { createMemoryHistory } from 'vue-router';
 
 import { createAppRouter } from '../router';
 import { currentUser } from '../session';
-import { admin, stubApi } from '../test-utils';
+import { admin, nextNavigation, stubApi } from '../test-utils';
 import VolumeView from './VolumeView.vue';
 
 const data = {
@@ -46,9 +46,11 @@ describe('VolumeView', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { wrapper, router } = await mountView();
     await wrapper.find('input[type=checkbox]').setValue(true);
+    const navigation = nextNavigation(router);
     await remove(wrapper).trigger('click');
     await flushPromises();
-    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('volumes'));
+    await navigation;
+    expect(router.currentRoute.value.name).toBe('volumes');
   });
 
   it('shows why the volume was not removed', async () => {

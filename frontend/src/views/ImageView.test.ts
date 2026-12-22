@@ -5,7 +5,7 @@ import { createMemoryHistory } from 'vue-router';
 import type { ImageDetail } from '../api/client';
 import { createAppRouter } from '../router';
 import { currentUser } from '../session';
-import { admin, stubApi } from '../test-utils';
+import { admin, nextNavigation, stubApi } from '../test-utils';
 import ImageView from './ImageView.vue';
 
 const detail: ImageDetail = {
@@ -61,14 +61,15 @@ describe('ImageView', () => {
     });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { wrapper, router } = await mountAt(`/env/1/images/${detail.id}`);
+    const navigation = nextNavigation(router);
     await removeButton(wrapper).trigger('click');
     await flushPromises();
     expect(fetch).toHaveBeenCalledWith(
       `/api/v1/environments/1/images/${encodeURIComponent(detail.id)}`,
       expect.objectContaining({ method: 'DELETE' }),
     );
-    // The list view's chunk loads first.
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/env/1/images'));
+    await navigation;
+    expect(router.currentRoute.value.fullPath).toBe('/env/1/images');
   });
 
   it('removes with force and shows a conflict', async () => {
