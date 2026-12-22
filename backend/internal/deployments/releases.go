@@ -2,6 +2,7 @@ package deployments
 
 import (
 	"context"
+
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -72,7 +73,28 @@ func (s *Service) StartRelease(ctx context.Context, d Deployment, actor Request,
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, "INSERT INTO releases(deployment_id,actor,kind,source,created) VALUES(?,?,?,?,?)", d.ID, actor.ActorName, actor.ActorKind, source, s.now())
+	var delivery any
+	if actor.Delivery != "" {
+		if len(actor.Delivery) > 128 {
+			return 0, &InputError{Msg: "invalid delivery ID"}
+		}
+		delivery = actor.Delivery
+		// The store uses BEGIN IMMEDIATE and admission serializes submission.
+		// Compare with the retained snapshots instead of persisting an extra
+		// verifier for deployment variables. Keep checking values as well as keys.
+		var previous int64
+		err = tx.QueryRowContext(ctx, "SELECT id FROM releases WHERE deployment_id=? AND kind=? AND actor=? AND delivery=?", d.ID, actor.ActorKind, actor.ActorName, delivery).Scan(&previous)
+		if err == nil {
+			if err := checkDelivery(ctx, tx, previous, plan); err != nil {
+				return 0, err
+			}
+			return previous, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+	}
+	res, err := tx.ExecContext(ctx, "INSERT INTO releases(deployment_id,actor,kind,source,created,delivery) VALUES(?,?,?,?,?,?)", d.ID, actor.ActorName, actor.ActorKind, source, s.now(), delivery)
 	if err != nil {
 		return 0, err
 	}
@@ -247,6 +269,48 @@ func requireChange(result sql.Result) error {
 	}
 	if n != 1 {
 		return ErrReleaseConflict
+	}
+	return nil
+}
+
+func checkDelivery(ctx context.Context, tx *sql.Tx, id int64, plan []Planned) error {
+	rows, err := tx.QueryContext(ctx, "SELECT snapshot FROM release_tasks WHERE release_id=? ORDER BY position", id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	mismatch := &InputError{Msg: "delivery ID reused with different work"}
+	i := 0
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return err
+		}
+		var stored Planned
+		if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+			return err
+		}
+		if i >= len(plan) {
+			return mismatch
+		}
+		previous, err := json.Marshal(stored)
+		if err != nil {
+			return err
+		}
+		incoming, err := json.Marshal(plan[i])
+		if err != nil {
+			return err
+		}
+		if string(previous) != string(incoming) {
+			return mismatch
+		}
+		i++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if i != len(plan) {
+		return mismatch
 	}
 	return nil
 }

@@ -114,6 +114,7 @@ type Run struct {
 
 // Request is a deploy someone asked for.
 type Request struct {
+	Delivery  string
 	RetryOf   int64
 	ActorKind string
 	ActorName string

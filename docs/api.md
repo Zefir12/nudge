@@ -1776,3 +1776,12 @@ DELETE returns 409 when nothing remains queued. Each failed release can be retri
 once. If that retry fails, retry the new release. Like ordinary deployment runs,
 release snapshots retain submitted variable values in SQLite in plain text.
 Keep credentials in stack secrets and pass only nonsecret deployment values. Conflicting ordinary stack operations can report busy.
+
+### Selective CI deployments
+A deployment bearer token with deploy scope can POST the preview body to
+`/api/v1/deployments/{name}/releases?stream=1` for NDJSON progress or omit
+stream for 202. Reading a release by ID requires runs:read and all its targets.
+The token-only POST sibling `/webhook` additionally requires X-Nudge-Timestamp
+(Unix seconds within five minutes) and Idempotency-Key (unique per delivery).
+Use HTTPS. The bearer token authenticates the request. The unsigned timestamp only checks the caller's stated time. Duplicate protection depends on the delivery key. The same key and resolved plan return the original release while
+retained. A changed plan under that key is rejected. Use a fresh key for a new build.

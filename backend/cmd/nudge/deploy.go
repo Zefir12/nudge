@@ -53,6 +53,12 @@ func runDeploy(ctx context.Context, args []string, getenv func(string) string, s
 	fs.SetOutput(stderr)
 	server := fs.String("server", getenv("NUDGE_SERVER_URL"), "nudge server URL (env NUDGE_SERVER_URL)")
 	name := fs.String("deployment", "", "deployment name")
+	targets := fs.String("target", "", "comma-separated target names")
+	groups := fs.String("group", "", "comma-separated group names")
+	all := fs.Bool("all", false, "select every target")
+	preview := fs.Bool("dry-run", false, "preview selected stacks")
+	key := fs.String("delivery", "", "stable CI delivery ID")
+	source := fs.String("source", "", "commit or pipeline reference")
 	vars := varsFlag{}
 	fs.Var(vars, "var", "variable to set, NAME=value (repeatable)")
 	if err := fs.Parse(args); err != nil {
@@ -77,13 +83,42 @@ func runDeploy(ctx context.Context, args []string, getenv func(string) string, s
 		_, _ = fmt.Fprintln(stderr, "nudge deploy:", err)
 		return 2
 	}
-	body, err := json.Marshal(map[string]any{"variables": vars})
+	payload := map[string]any{"variables": vars}
+	selective := *targets != "" || *groups != "" || *all || *preview
+	if selective {
+		scoped := map[string]map[string]string{}
+		for k, v := range vars {
+			target, name, ok := strings.Cut(k, ".")
+			if !ok || target == "" || name == "" {
+				_, _ = fmt.Fprintln(stderr, "selective deploy requires --var target.NAME=value")
+				return 2
+			}
+			if scoped[target] == nil {
+				scoped[target] = map[string]string{}
+			}
+			scoped[target][name] = v
+		}
+		payload = map[string]any{"variables": scoped, "all": *all}
+		if *targets != "" {
+			payload["targets"] = strings.Split(*targets, ",")
+		}
+		if *groups != "" {
+			payload["groups"] = strings.Split(*groups, ",")
+		}
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "nudge deploy:", err)
 		return 2
 	}
 	target := base.JoinPath("/api/v1/deployments", *name, "deploys")
+	if selective {
+		target = base.JoinPath("/api/v1/deployments", *name, "releases")
+	}
 	target.RawQuery = "stream=1"
+	if *preview {
+		target = base.JoinPath("/api/v1/deployments", *name, "preview")
+	}
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -94,6 +129,8 @@ func runDeploy(ctx context.Context, args []string, getenv func(string) string, s
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", *key)
+	req.Header.Set("X-Nudge-Source", *source)
 	// The stream lasts as long as the run; only connecting and the first answer are bounded.
 	client := &http.Client{Transport: &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
@@ -119,6 +156,18 @@ func runDeploy(ctx context.Context, args []string, getenv func(string) string, s
 		return 1
 	}
 
+	if *preview {
+		var out []json.RawMessage
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			_, _ = fmt.Fprintln(stderr, "nudge deploy: invalid preview response:", err)
+			return 1
+		}
+		if err := json.NewEncoder(stdout).Encode(out); err != nil {
+			_, _ = fmt.Fprintln(stderr, "nudge deploy: write preview:", err)
+			return 1
+		}
+		return 0
+	}
 	lines := make(chan []byte)
 	go func() {
 		defer close(lines)

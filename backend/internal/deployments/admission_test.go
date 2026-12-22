@@ -66,3 +66,25 @@ func TestReleaseAdmissionAndCancellation(t *testing.T) {
 		t.Fatal(r, err)
 	}
 }
+
+func TestConcurrentDelivery(t *testing.T) {
+	t.Parallel()
+	dt := newDepTest(t)
+	d := dt.create(t, "shop")
+	plan := []Planned{{Target: Target{ID: "default", Name: "default", Stack: "web", Environment: d.Environment}}}
+	ids := make(chan int64, 2)
+	start := func() {
+		id, err := dt.s.StartRelease(t.Context(), d, Request{ActorKind: ActorUser, ActorName: "alice", Delivery: "build"}, "", plan, func(context.Context, Deployment, Run, Report) Outcome { return Outcome{Status: StatusSucceeded} })
+		if err != nil {
+			t.Error(err)
+		}
+		ids <- id
+	}
+	go start()
+	start()
+	first, second := <-ids, <-ids
+	if first == 0 || first != second {
+		t.Fatal(first, second)
+	}
+	dt.s.scheduler.wg.Wait()
+}
